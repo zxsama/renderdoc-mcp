@@ -2,9 +2,31 @@
 
 #include "core/types.h"
 
+enum class ResourceUsage : uint32_t;
+
 namespace renderdoc::core {
 
 class Session;
+
+// Resource-level access classification shared by dependency and liveness analysis.
+// RW usages must report both read and write.
+bool isWriteUsage(::ResourceUsage usage);
+bool isReadUsage(::ResourceUsage usage);
+
+struct PassResourceUsage {
+    ResourceId resourceId;
+    uint32_t eventId;
+    ::ResourceUsage usage;
+};
+
+// Pure production algorithm, also exercised without a replay controller.
+// Edges represent potential whole-resource flow, not subresource/pixel provenance.
+PassDependencyGraph buildPassDependencies(const std::vector<PassRange>& passes,
+                                          const std::vector<PassResourceUsage>& usages);
+
+// Triangle-list workload estimate, including instances; not GPU timing.
+uint64_t estimateTriangles(uint32_t indexCount, uint32_t instanceCount);
+
 
 /// Enumerate passes using hybrid resolution: marker-based passes plus
 /// synthetic gap-fill for uncovered draw/dispatch events.

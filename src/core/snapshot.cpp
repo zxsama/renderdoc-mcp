@@ -53,7 +53,19 @@ SnapshotResult exportSnapshot(Session& session, uint32_t eventId,
 
     auto* ctrl = session.controller();
 
+    // Keep the logical cursor and replay controller aligned throughout all
+    // snapshot queries/exports, then restore the caller's event even on failure.
+    struct RestoreEvent {
+        Session& session;
+        IReplayController* controller;
+        uint32_t original;
+        ~RestoreEvent() {
+            controller->SetFrameEvent(original, true);
+            session.setCurrentEventId(original);
+        }
+    } restore{session, ctrl, session.currentEventId()};
     ctrl->SetFrameEvent(eventId, true);
+    session.setCurrentEventId(eventId);
 
     fs::create_directories(outputDir);
 

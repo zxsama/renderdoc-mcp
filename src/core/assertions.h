@@ -2,6 +2,7 @@
 
 #include "core/types.h"
 #include <functional>
+#include <nlohmann/json_fwd.hpp>
 #include <optional>
 #include <string>
 #include <vector>
@@ -20,6 +21,12 @@ PixelAssertResult assertPixel(const Session& session,
 AssertResult assertState(const std::string& path,
                          const std::string& actual,
                          const std::string& expected);
+
+// Evaluate a scalar dot/bracket path in the actual serialized pipeline state.
+// Missing, null, malformed, or non-scalar paths throw InvalidPath.
+AssertResult assertStateValue(const nlohmann::json& state,
+                              const std::string& path,
+                              const std::string& expected);
 
 ImageCompareResult assertImage(const std::string& expectedPath,
                                const std::string& actualPath,

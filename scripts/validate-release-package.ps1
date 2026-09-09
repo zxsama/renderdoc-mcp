@@ -54,14 +54,16 @@ $requiredPaths = @(
     "README-CN.md",
     "LICENSE",
     "RENDERDOC-LICENSE.md",
-    "THIRD-PARTY-NOTICES.txt"
+    "THIRD-PARTY-NOTICES.txt",
+    "THIRD-PARTY-NOTICES.md",
+    "docs\skill-integration.md"
 )
 
 $missing = @()
 foreach($relativePath in $requiredPaths)
 {
     $fullPath = Join-Path $PackageDir $relativePath
-    if(-not (Test-Path $fullPath))
+    if(-not (Test-Path -LiteralPath $fullPath -PathType Leaf))
     {
         $missing += $relativePath
     }
@@ -85,7 +87,7 @@ if($dllVersion -and $dllVersion -ne $ExpectedRenderDocVersion)
 }
 
 $jsonPath = Join-Path $PackageDir "bin\renderdoc.json"
-$manifest = Get-Content -LiteralPath $jsonPath -Raw | ConvertFrom-Json
+$manifest = Get-Content -LiteralPath $jsonPath -Raw -Encoding UTF8 | ConvertFrom-Json
 
 if($manifest.layer.name -ne "VK_LAYER_RENDERDOC_Capture")
 {

@@ -328,3 +328,111 @@ TEST(TextureStatsSerialization, WithHistogram) {
     EXPECT_EQ(j["histogram"][0]["r"], 10);
     EXPECT_EQ(j["histogram"][255]["a"], 4);
 }
+
+TEST(PipelineEvidenceSerialization, UnknownIsNullButKnownFalseAndZeroAreRetained) {
+    core::PipelineState state;
+    auto unknown = mcp::to_json(state);
+    EXPECT_TRUE(unknown["topology"].is_null());
+    EXPECT_TRUE(unknown["rasterizer"].is_null());
+    EXPECT_TRUE(unknown["depthStencil"].is_null());
+    EXPECT_TRUE(unknown["blend"].is_null());
+    state.eventId = 91;
+    state.rasterizer = core::RasterizerState{};
+    state.rasterizer->depthClip = false;
+    state.rasterizer->forcedSampleCount = 0;
+    state.depthStencil = core::DepthStencilState{};
+    state.depthStencil->depthBoundsEnable = false;
+    state.depthStencil->minDepthBounds = 0.0;
+    auto known = mcp::to_json(state);
+    EXPECT_EQ(known["eventId"], 91);
+    EXPECT_EQ(known["rasterizer"]["depthClip"], false);
+    EXPECT_EQ(known["rasterizer"]["forcedSampleCount"], 0);
+    EXPECT_TRUE(known["rasterizer"]["depthClamp"].is_null());
+    EXPECT_EQ(known["depthStencil"]["depthBoundsEnable"], false);
+    EXPECT_EQ(known["depthStencil"]["minDepthBounds"], 0.0);
+    EXPECT_TRUE(known["depthStencil"]["depthReadOnly"].is_null());
+}
+
+TEST(PipelineEvidenceSerialization, SparseTargetAndViewportSlotsAreNotRenumbered) {
+    core::PipelineState state;
+    core::RenderTargetInfo target;
+    target.id = 700; target.slot = 3; target.attachmentIndex = 6;
+    target.firstMip = 2; target.numMips = 1; target.firstSlice = 4; target.numSlices = 2;
+    state.renderTargets.push_back(target);
+    state.viewports.push_back({0, 0, 256, 128, 0, 1, 2, false});
+    state.scissors.push_back({4, -20, 7, 80, 45, false});
+    core::BlendState blend;
+    core::BlendTargetState blendTarget;
+    blendTarget.slot = 3; blendTarget.writeMask = 5;
+    blendTarget.colorBlend = {"SrcAlpha", "InvSrcAlpha", "Add"};
+    blend.targets.push_back(blendTarget); state.blend = blend;
+    auto j = mcp::to_json(state);
+    EXPECT_EQ(j["renderTargets"][0]["slot"], 3);
+    EXPECT_EQ(j["renderTargets"][0]["attachmentIndex"], 6);
+    EXPECT_EQ(j["renderTargets"][0]["firstSlice"], 4);
+    EXPECT_EQ(j["viewports"][0]["slot"], 2);
+    EXPECT_EQ(j["viewports"][0]["enabled"], false);
+    EXPECT_EQ(j["scissors"][0]["slot"], 4);
+    EXPECT_EQ(j["scissors"][0]["x"], -20);
+    EXPECT_EQ(j["blend"]["targets"][0]["writeMask"], 5);
+}
+
+TEST(PipelineEvidenceSerialization, ReflectionDoesNotInventAResourceOrGLBinding) {
+    core::StageBindings bindings;
+    core::ShaderBindingDetail d;
+    d.name = "unusedTexture"; d.bindPointKnown = false;
+    d.arraySize = 10000; d.reflectionIndex = 2;
+    bindings.readOnlyResources.push_back(d);
+    auto j = mcp::to_json(bindings)["readOnlyResources"][0];
+    EXPECT_EQ(j["bindingSource"], "reflection");
+    EXPECT_TRUE(j["resourceId"].is_null());
+    EXPECT_TRUE(j["bindPoint"].is_null());
+    EXPECT_TRUE(j["arrayElement"].is_null());
+    EXPECT_FALSE(j.contains("descriptor"));
+    EXPECT_EQ(j["arraySize"], 10000);
+}
+
+TEST(PipelineEvidenceSerialization, DescriptorRangesRemainDistinctFromReflectionSize) {
+    core::StageBindings bindings;
+    core::ShaderBindingDetail d;
+    d.name = "Constants"; d.bindSet = 4; d.bindPoint = 7;
+    d.arrayElement = 3; d.byteSize = 80; d.variableCount = 2;
+    d.descriptor = core::DescriptorBindingInfo{};
+    auto& descriptor = *d.descriptor;
+    descriptor.resourceId = 9007199254740993ULL;
+    descriptor.byteOffset = 4294967552ULL; descriptor.byteSize = 256;
+    descriptor.dynamicByteOffset = 256; descriptor.descriptorStore = 12;
+    descriptor.descriptorByteOffset = 48; descriptor.descriptorByteSize = 16;
+    bindings.constantBuffers.push_back(d);
+    auto j = mcp::to_json(bindings)["constantBuffers"][0];
+    EXPECT_EQ(j["resourceId"], "ResourceId::9007199254740993");
+    EXPECT_EQ(j["byteSize"], 80);
+    EXPECT_EQ(j["variables"], 2);
+    EXPECT_EQ(j["bindSet"], 4);
+    EXPECT_EQ(j["arrayElement"], 3);
+    EXPECT_EQ(j["descriptor"]["byteSize"], 256);
+    EXPECT_EQ(j["descriptor"]["byteOffset"].get<uint64_t>(), 4294967552ULL);
+    EXPECT_EQ(j["descriptor"]["dynamicByteOffset"], 256);
+    EXPECT_EQ(j["descriptor"]["staticallyUnused"], false);
+}
+
+TEST(PipelineEvidenceSerialization, CombinedImageSamplerRetainsSamplerAndView) {
+    core::StageBindings bindings;
+    core::ShaderBindingDetail d;
+    d.descriptor = core::DescriptorBindingInfo{};
+    d.descriptor->resourceId = 5; d.descriptor->type = "ImageSampler";
+    d.descriptor->viewId = 8; d.descriptor->firstMip = 2; d.descriptor->numMips = 3;
+    d.descriptor->sampler = core::SamplerBindingInfo{};
+    auto& sampler = *d.descriptor->sampler;
+    sampler.resourceId = 20; sampler.addressU = "ClampBorder";
+    sampler.maxAnisotropy = 16; sampler.borderColorType = "UInt";
+    sampler.borderColor = {4294967295.0, 1.0, 0.0, 7.0};
+    bindings.readOnlyResources.push_back(d);
+    auto j = mcp::to_json(bindings)["readOnlyResources"][0]["descriptor"];
+    EXPECT_EQ(j["viewId"], "ResourceId::8");
+    EXPECT_EQ(j["firstMip"], 2);
+    EXPECT_EQ(j["numMips"], 3);
+    EXPECT_EQ(j["sampler"]["resourceId"], "ResourceId::20");
+    EXPECT_EQ(j["sampler"]["borderColor"][0], 4294967295.0);
+    EXPECT_EQ(j["sampler"]["maxAnisotropy"], 16);
+}

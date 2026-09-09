@@ -1,5 +1,6 @@
 #include "core/info.h"
 #include "core/action_helpers.h"
+#include "core/pass_analysis.h"
 #include "core/errors.h"
 #include "core/resource_id.h"
 #include "core/session.h"
@@ -37,6 +38,8 @@ struct DrawInfo {
     uint32_t eventId;
     std::string name;
     uint32_t numIndices;
+    uint32_t numInstances;
+    uint64_t triangles;
 };
 
 void collectDrawsRecursive(const rdcarray<ActionDescription>& actions,
@@ -48,10 +51,11 @@ void collectDrawsRecursive(const rdcarray<ActionDescription>& actions,
     for (const auto& action : actions) {
         if (bool(action.flags & ActionFlags::Drawcall)) {
             drawCount++;
-            totalTriangles += action.numIndices / 3;
+            totalTriangles += estimateTriangles(action.numIndices, action.numInstances);
             allDraws.push_back({action.eventId,
                                 std::string(action.GetName(structuredFile).c_str()),
-                                action.numIndices});
+                                action.numIndices, action.numInstances,
+                                estimateTriangles(action.numIndices, action.numInstances)});
         }
         if (bool(action.flags & ActionFlags::Dispatch))
             dispatchCount++;
@@ -186,15 +190,16 @@ CaptureStats getStats(const Session& session) {
             if (bool(action.flags & ActionFlags::Drawcall)) {
                 allDraws.push_back({action.eventId,
                                     std::string(action.GetName(structuredFile).c_str()),
-                                    action.numIndices});
+                                    action.numIndices, action.numInstances,
+                                estimateTriangles(action.numIndices, action.numInstances)});
             }
         }
     }
 
-    // Top 5 draws by triangle count (numIndices / 3 proxy).
+    // Top 5 draws by estimated triangle-list workload including instances.
     std::sort(allDraws.begin(), allDraws.end(),
               [](const DrawInfo& a, const DrawInfo& b) {
-                  return a.numIndices > b.numIndices;
+                  return a.triangles > b.triangles;
               });
 
     const size_t topN = std::min<size_t>(5, allDraws.size());
@@ -203,6 +208,8 @@ CaptureStats getStats(const Session& session) {
         td.eventId   = allDraws[i].eventId;
         td.name      = allDraws[i].name;
         td.numIndices = allDraws[i].numIndices;
+        td.numInstances = allDraws[i].numInstances;
+        td.estimatedTriangles = allDraws[i].triangles;
         stats.topDraws.push_back(std::move(td));
     }
 

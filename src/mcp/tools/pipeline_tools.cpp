@@ -3,8 +3,23 @@
 #include "mcp/serialization.h"
 #include "core/session.h"
 #include "core/pipeline.h"
+#include "core/errors.h"
+#include <limits>
 
 namespace renderdoc::mcp::tools {
+
+namespace {
+std::optional<uint32_t> queryEventId(const nlohmann::json& args) {
+    if (!args.contains("eventId")) return std::nullopt;
+    const auto& value = args["eventId"];
+    if (!value.is_number_integer() ||
+        (value.is_number_integer() && !value.is_number_unsigned() && value.get<int64_t>() <= 0) ||
+        value.get<uint64_t>() == 0 || value.get<uint64_t>() > std::numeric_limits<uint32_t>::max())
+        throw core::CoreError(core::CoreError::Code::InvalidEventId,
+                             "eventId must be an integer between 1 and 4294967295.");
+    return value.get<uint32_t>();
+}
+} // namespace
 
 void registerPipelineTools(ToolRegistry& registry) {
 
@@ -12,16 +27,15 @@ void registerPipelineTools(ToolRegistry& registry) {
     registry.registerTool({
         "get_pipeline_state",
         "Get the graphics pipeline state at the current or specified event. "
-        "Returns bound shaders, render targets, viewports, and pipeline configuration.",
+        "Returns shaders, targets with actual slots, topology, rasterizer, depth/stencil, blend, and scissors. "
+        "Unavailable state is null. Preserves the current event; use goto_event to navigate.",
         {{"type", "object"},
          {"properties", {
-             {"eventId", {{"type", "integer"}, {"description", "Event ID to inspect (uses current if omitted)"}}}
+             {"eventId", {{"type", "integer"}, {"minimum", 1}, {"maximum", 4294967295ULL}, {"description", "Event ID to inspect (uses current if omitted)"}}}
          }}},
         [](mcp::ToolContext& ctx, const nlohmann::json& args) -> nlohmann::json {
             auto& session = ctx.session;
-            std::optional<uint32_t> eventId;
-            if (args.contains("eventId"))
-                eventId = args["eventId"].get<uint32_t>();
+            auto eventId = queryEventId(args);
 
             auto state = core::getPipelineState(session, eventId);
             return to_json(state);
@@ -32,16 +46,15 @@ void registerPipelineTools(ToolRegistry& registry) {
     registry.registerTool({
         "get_bindings",
         "Get descriptor/resource bindings for all shader stages at the current or specified event. "
-        "Shows constant buffers, textures, UAVs, and samplers from shader reflection.",
+        "Combines reflection with actual descriptors, array elements, resources, byte/view ranges, and samplers. "
+        "staticallyUnused=false does not prove GPU access. Preserves the current event.",
         {{"type", "object"},
          {"properties", {
-             {"eventId", {{"type", "integer"}, {"description", "Event ID (uses current if omitted)"}}}
+             {"eventId", {{"type", "integer"}, {"minimum", 1}, {"maximum", 4294967295ULL}, {"description", "Event ID (uses current if omitted)"}}}
          }}},
         [](mcp::ToolContext& ctx, const nlohmann::json& args) -> nlohmann::json {
             auto& session = ctx.session;
-            std::optional<uint32_t> eventId;
-            if (args.contains("eventId"))
-                eventId = args["eventId"].get<uint32_t>();
+            auto eventId = queryEventId(args);
 
             auto bindings = core::getBindings(session, eventId);
 

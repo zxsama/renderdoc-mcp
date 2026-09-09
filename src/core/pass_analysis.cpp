@@ -39,7 +39,7 @@ uint64_t countTriangles(const rdcarray<ActionDescription>& actions) {
     uint64_t total = 0;
     for (const auto& a : actions) {
         if (bool(a.flags & ActionFlags::Drawcall))
-            total += static_cast<uint64_t>(a.numIndices) * std::max(a.numInstances, 1u) / 3;
+            total += estimateTriangles(a.numIndices, a.numInstances);
         if (!a.children.empty())
             total += countTriangles(a.children);
     }
@@ -63,7 +63,7 @@ void collectActionsInRange(const rdcarray<ActionDescription>& actions,
         if (a.eventId >= beginEid && a.eventId <= endEid) {
             if (bool(a.flags & ActionFlags::Drawcall)) {
                 draws++;
-                triangles += static_cast<uint64_t>(a.numIndices) * std::max(a.numInstances, 1u) / 3;
+                triangles += estimateTriangles(a.numIndices, a.numInstances);
             }
             if (bool(a.flags & ActionFlags::Dispatch))
                 dispatches++;
@@ -179,8 +179,30 @@ std::vector<PassRange> buildSyntheticRanges(
     return result;
 }
 
+int findPassIndex(const std::vector<PassRange>& passes, uint32_t eventId) {
+    for (size_t i = 0; i < passes.size(); i++) {
+        if (eventId >= passes[i].beginEventId && eventId <= passes[i].endEventId)
+            return static_cast<int>(i);
+    }
+    return -1;
+}
+
+} // anonymous namespace
+
+uint64_t estimateTriangles(uint32_t indexCount, uint32_t instanceCount) {
+    return static_cast<uint64_t>(indexCount / 3) * instanceCount;
+}
+
 bool isWriteUsage(::ResourceUsage usage) {
     switch (usage) {
+        case ::ResourceUsage::VS_RWResource: case ::ResourceUsage::HS_RWResource:
+        case ::ResourceUsage::DS_RWResource: case ::ResourceUsage::GS_RWResource:
+        case ::ResourceUsage::PS_RWResource: case ::ResourceUsage::CS_RWResource:
+        case ::ResourceUsage::TS_RWResource: case ::ResourceUsage::MS_RWResource:
+        case ::ResourceUsage::All_RWResource:
+        case ::ResourceUsage::StreamOut:
+        case ::ResourceUsage::Copy: case ::ResourceUsage::Resolve:
+        case ::ResourceUsage::CPUWrite:
         case ::ResourceUsage::ColorTarget:
         case ::ResourceUsage::DepthStencilTarget:
         case ::ResourceUsage::CopyDst:
@@ -195,6 +217,17 @@ bool isWriteUsage(::ResourceUsage usage) {
 
 bool isReadUsage(::ResourceUsage usage) {
     switch (usage) {
+        case ::ResourceUsage::VS_RWResource: case ::ResourceUsage::HS_RWResource:
+        case ::ResourceUsage::DS_RWResource: case ::ResourceUsage::GS_RWResource:
+        case ::ResourceUsage::PS_RWResource: case ::ResourceUsage::CS_RWResource:
+        case ::ResourceUsage::TS_RWResource: case ::ResourceUsage::MS_RWResource:
+        case ::ResourceUsage::All_RWResource:
+        case ::ResourceUsage::TS_Constants: case ::ResourceUsage::MS_Constants:
+        case ::ResourceUsage::All_Constants:
+        case ::ResourceUsage::TS_Resource: case ::ResourceUsage::MS_Resource:
+        case ::ResourceUsage::All_Resource:
+        case ::ResourceUsage::Copy: case ::ResourceUsage::Resolve:
+        case ::ResourceUsage::GenMips:
         case ::ResourceUsage::VertexBuffer:
         case ::ResourceUsage::IndexBuffer:
         case ::ResourceUsage::VS_Constants: case ::ResourceUsage::HS_Constants:
@@ -213,15 +246,6 @@ bool isReadUsage(::ResourceUsage usage) {
     }
 }
 
-int findPassIndex(const std::vector<PassRange>& passes, uint32_t eventId) {
-    for (size_t i = 0; i < passes.size(); i++) {
-        if (eventId >= passes[i].beginEventId && eventId <= passes[i].endEventId)
-            return static_cast<int>(i);
-    }
-    return -1;
-}
-
-} // anonymous namespace
 
 // ---------------------------------------------------------------------------
 // enumeratePassRanges
@@ -300,8 +324,6 @@ std::vector<PassRange> enumeratePassRanges(const Session& session) {
 // ---------------------------------------------------------------------------
 
 PassAttachments getPassAttachments(const Session& session, uint32_t eventId) {
-    auto* ctrl = session.controller();
-
     auto ranges = enumeratePassRanges(session);
 
     // Find the pass that contains eventId
@@ -323,8 +345,7 @@ PassAttachments getPassAttachments(const Session& session, uint32_t eventId) {
                         "Pass '" + found->name + "' has no draw/dispatch events.");
 
     // Navigate to the first actual draw (not the marker) to read pipeline state.
-    ctrl->SetFrameEvent(found->firstDrawEventId, true);
-    auto pipeState = getPipelineState(session);
+    auto pipeState = getPipelineState(session, found->firstDrawEventId);
 
     PassAttachments pa;
     pa.passName = found->name;
@@ -381,8 +402,7 @@ std::vector<PassStatistics> getPassStatistics(const Session& session) {
             result.push_back(std::move(ps));
             continue;
         }
-        ctrl->SetFrameEvent(pr.firstDrawEventId, true);
-        auto pipeState = getPipelineState(session);
+        auto pipeState = getPipelineState(session, pr.firstDrawEventId);
 
         if (!pipeState.renderTargets.empty()) {
             ps.rtWidth = pipeState.renderTargets[0].width;
@@ -414,44 +434,52 @@ PassDependencyGraph getPassDependencies(const Session& session) {
     for (int i = 0; i < buffers.count(); i++)
         resourceIds.push_back(toResourceId(buffers[i].resourceId));
 
-    std::map<ResourceId, std::set<int>> writers, readers;
-
+    std::vector<PassResourceUsage> usages;
     for (auto rid : resourceIds) {
-        ::ResourceId rdcId = fromResourceId(rid);
-        rdcarray<EventUsage> usages = ctrl->GetUsage(rdcId);
-
-        for (int j = 0; j < usages.count(); j++) {
-            int pi = findPassIndex(passes, usages[j].eventId);
-            if (pi < 0) continue;
-            if (isWriteUsage(usages[j].usage)) writers[rid].insert(pi);
-            if (isReadUsage(usages[j].usage))  readers[rid].insert(pi);
-        }
+        for (const auto& usage : ctrl->GetUsage(fromResourceId(rid)))
+            usages.push_back({rid, usage.eventId, usage.usage});
     }
+    return buildPassDependencies(passes, usages);
+}
 
-    std::map<std::pair<int,int>, std::vector<ResourceId>> edgeMap;
-    for (const auto& [rid, ws] : writers) {
-        auto it = readers.find(rid);
-        if (it == readers.end()) continue;
-        for (int w : ws) {
-            for (int r : it->second) {
-                if (w < r)
-                    edgeMap[{w, r}].push_back(rid);
+PassDependencyGraph buildPassDependencies(const std::vector<PassRange>& passes,
+                                          const std::vector<PassResourceUsage>& usages) {
+    // Merge duplicate usage records at one event so a RW event reads the preceding
+    // contents before adding its own write. Input order and pass vector order do not
+    // determine execution order.
+    struct Access { bool read = false; bool write = false; };
+    std::map<ResourceId, std::map<uint32_t, Access>> timeline;
+    for (const auto& usage : usages) {
+        if (usage.resourceId == 0) continue;
+        auto& access = timeline[usage.resourceId][usage.eventId];
+        access.read |= isReadUsage(usage.usage);
+        access.write |= isWriteUsage(usage.usage);
+    }
+    std::map<std::pair<int, int>, std::set<ResourceId>> edges;
+    for (const auto& [rid, events] : timeline) {
+        std::set<int> priorWriters;
+        for (const auto& [eid, access] : events) {
+            const int pass = findPassIndex(passes, eid);
+            if (pass < 0) continue;
+            if (access.read) {
+                for (int writer : priorWriters)
+                    if (writer != pass) edges[{writer, pass}].insert(rid);
             }
+            if (access.write) priorWriters.insert(pass);
         }
     }
-
+    // Keep prior writers conservatively: GetUsage has no region/subresource extent,
+    // so even Clear/CopyDst cannot prove a whole-resource overwrite here.
     PassDependencyGraph graph;
     graph.passCount = static_cast<uint32_t>(passes.size());
-
-    for (const auto& [key, rids] : edgeMap) {
+    for (const auto& [pair, resources] : edges) {
         PassEdge edge;
-        edge.srcPass = passes[key.first].name;
-        edge.dstPass = passes[key.second].name;
-        edge.sharedResources = rids;
+        edge.srcPass = passes[pair.first].name;
+        edge.dstPass = passes[pair.second].name;
+        edge.sharedResources.assign(resources.begin(), resources.end());
         graph.edges.push_back(std::move(edge));
     }
     graph.edgeCount = static_cast<uint32_t>(graph.edges.size());
-
     return graph;
 }
 

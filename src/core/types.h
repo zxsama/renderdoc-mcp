@@ -59,11 +59,42 @@ struct EventInfo {
 };
 
 // --- Pipeline ---
+struct SamplerBindingInfo {
+    ResourceId resourceId = 0;
+    std::string addressU, addressV, addressW, compareFunction;
+    std::string minFilter, magFilter, mipFilter, filterFunction;
+    float maxAnisotropy = 0, minLOD = 0, maxLOD = 0, mipBias = 0;
+    std::string borderColorType;
+    std::array<double, 4> borderColor{};
+    bool srgbBorder = false, seamlessCubemaps = false, unnormalized = false;
+    bool creationTimeConstant = false;
+};
+
+struct DescriptorBindingInfo {
+    ResourceId resourceId = 0, viewId = 0, secondaryResourceId = 0;
+    ResourceId descriptorStore = 0;
+    uint32_t descriptorByteOffset = 0, descriptorByteSize = 0;
+    std::string type, format, textureType;
+    uint32_t flags = 0;
+    uint64_t byteOffset = 0, byteSize = 0, dynamicByteOffset = 0;
+    uint32_t elementByteSize = 0, counterByteOffset = 0, bufferStructCount = 0;
+    uint32_t firstMip = 0, numMips = 0, firstSlice = 0, numSlices = 0;
+    float minLODClamp = 0;
+    std::array<std::string, 4> swizzle;
+    bool staticallyUnused = false;
+    std::optional<SamplerBindingInfo> sampler;
+};
+
 struct ShaderBindingDetail {
     std::string name;
     uint32_t bindPoint = 0;
     uint32_t byteSize = 0;
     uint32_t variableCount = 0;
+    bool bindPointKnown = true;
+    std::optional<uint32_t> bindSet, arrayElement, arraySize, reflectionIndex;
+    std::optional<bool> bufferBacked;
+    std::string logicalBindName;
+    std::optional<DescriptorBindingInfo> descriptor;
 };
 
 struct StageBindings {
@@ -87,14 +118,77 @@ struct RenderTargetInfo {
     uint32_t width = 0;
     uint32_t height = 0;
     std::string format;
+    uint32_t slot = 0;
+    std::optional<uint32_t> attachmentIndex;
+    ResourceId viewId = 0;
+    uint32_t firstMip = 0, numMips = 0, firstSlice = 0, numSlices = 0;
 };
 
 struct Viewport {
     float x = 0, y = 0, width = 0, height = 0, minDepth = 0, maxDepth = 0;
+    uint32_t slot = 0;
+    bool enabled = true;
+};
+
+struct ScissorState {
+    uint32_t slot = 0;
+    int32_t x = 0, y = 0, width = 0, height = 0;
+    bool enabled = false;
+};
+
+// Optional fields are null when the API does not expose that state. A missing
+// whole state object means no native pipeline state was available.
+struct RasterizerState {
+    std::string fillMode, cullMode;
+    bool frontCCW = false;
+    double depthBias = 0, depthBiasClamp = 0, slopeScaledDepthBias = 0;
+    std::optional<bool> depthClip, depthClamp, depthBiasEnable, scissorEnable;
+    std::optional<bool> rasterizerDiscard, multisampleEnable, antialiasedLines;
+    std::optional<float> lineWidth;
+    std::optional<uint32_t> forcedSampleCount;
+    std::optional<std::string> conservativeRasterization;
+};
+
+struct StencilFaceState {
+    std::string failOperation, depthFailOperation, passOperation, function;
+    uint32_t reference = 0, compareMask = 0, writeMask = 0;
+};
+
+struct DepthStencilState {
+    bool depthEnable = false, depthWrites = false, stencilEnable = false;
+    std::string depthFunction;
+    std::optional<bool> depthBoundsEnable, depthReadOnly, stencilReadOnly;
+    std::optional<double> minDepthBounds, maxDepthBounds;
+    StencilFaceState frontFace, backFace;
+};
+
+struct BlendEquationState {
+    std::string source, destination, operation;
+};
+
+struct BlendTargetState {
+    uint32_t slot = 0;
+    bool enabled = false, logicOperationEnabled = false;
+    std::string logicOperation;
+    uint32_t writeMask = 0;
+    BlendEquationState colorBlend, alphaBlend;
+};
+
+struct BlendState {
+    bool alphaToCoverage = false;
+    std::optional<bool> alphaToOne, independentBlend, sampleMaskEnabled;
+    std::optional<uint32_t> sampleMask;
+    std::array<float, 4> blendFactor{};
+    std::vector<BlendTargetState> targets;
 };
 
 struct PipelineState {
     GraphicsApi api = GraphicsApi::Unknown;
+    uint32_t eventId = 0;
+    std::optional<std::string> topology;
+    std::optional<RasterizerState> rasterizer;
+    std::optional<DepthStencilState> depthStencil;
+    std::optional<BlendState> blend;
     struct ShaderBinding {
         ShaderStage stage = ShaderStage::Vertex;
         ResourceId shaderId = 0;
@@ -104,6 +198,7 @@ struct PipelineState {
     std::vector<RenderTargetInfo> renderTargets;
     std::optional<RenderTargetInfo> depthTarget;
     std::vector<Viewport> viewports;
+    std::vector<ScissorState> scissors;
 };
 
 // --- Resources ---
@@ -159,6 +254,8 @@ struct TopDraw {
     uint32_t eventId = 0;
     std::string name;
     uint32_t numIndices = 0;
+    uint32_t numInstances = 0;
+    uint64_t estimatedTriangles = 0;
 };
 
 struct LargestResource {

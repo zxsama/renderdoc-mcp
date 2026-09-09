@@ -3,6 +3,7 @@
 #include "core/types.h"
 #include "core/shader_edit.h"
 #include <string>
+#include <functional>
 
 // Forward declarations from RenderDoc
 struct ICaptureFile;
@@ -37,6 +38,9 @@ public:
 
 private:
     friend EventInfo gotoEvent(Session& session, uint32_t eventId);
+    friend SnapshotResult exportSnapshot(Session& session, uint32_t eventId,
+        const std::string& outputDir,
+        std::function<std::string(const PipelineState&)> pipelineSerializer);
 
     void setCurrentEventId(uint32_t eid);
     void closeCurrent();

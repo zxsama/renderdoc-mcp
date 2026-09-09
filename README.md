@@ -10,7 +10,9 @@
 
 ---
 
-renderdoc-mcp is an MCP server and CLI that wraps the RenderDoc replay API into **59 structured tools**, letting AI assistants (Claude, Codex, etc.) open `.rdc` captures, inspect GPU frames, debug shaders/pixels, compare captures, and export evidence — all without manual UI.
+renderdoc-mcp is an MCP server and CLI that wraps the RenderDoc replay API into structured tools, letting AI assistants (Claude, Codex, etc.) open `.rdc` captures, inspect GPU frames, debug shaders/pixels, compare captures, and export evidence — all without manual UI.
+
+This fork integrates selected rdc-cli v0.6.3/master and renderdoc-gpu-debug workflows into a [progressively disclosed skill](skills/renderdoc-mcp/SKILL.md). It adds resolved descriptor evidence and detailed fixed-function pipeline state, repairs UAV dependencies and state assertions, and uses RenderDoc v1.44. See the [integration scope and upstream revisions](docs/skill-integration.md) and [third-party notices](THIRD-PARTY-NOTICES.md).
 
 ## Demo
 
@@ -24,7 +26,7 @@ renderdoc-mcp is an MCP server and CLI that wraps the RenderDoc replay API into 
 |------|----------------|
 | Session & Capture | Open captures, live-capture frames, inspect metadata |
 | Frame Navigation | List events/draws, jump to any event |
-| Pipeline & Shaders | Inspect pipeline state, bindings, shader source, constant buffers |
+| Pipeline & Shaders | Inspect fixed-function state, actual resource/sampler bindings, shader disassembly/reflection, and live constant buffers |
 | Resources & Passes | Analyze frame structure, pass dependencies, resource usage |
 | Pixel & Shader Debug | Pixel history, pick pixel, debug pixel/vertex/thread |
 | Export | Render targets, textures, buffers, meshes, snapshots |
@@ -32,7 +34,7 @@ renderdoc-mcp is an MCP server and CLI that wraps the RenderDoc replay API into 
 
 ## Download
 
-Get the latest package from [GitHub Releases](https://github.com/JiaboLi-GitHub/renderdoc-mcp/releases). The zip contains:
+Build this fork from source below, or obtain a published fork package from [GitHub Releases](https://github.com/zxsama/renderdoc-mcp/releases) when available. The zip contains:
 
 | File | Description |
 |------|-------------|
@@ -73,6 +75,10 @@ args = []
 cmake -B build -DRENDERDOC_DIR=<path-to-renderdoc-source>
 cmake --build build --config Release
 ```
+
+Enable `-DBUILD_TESTING=ON` to build the tests, then run `ctest --test-dir build -C Release --output-on-failure`. The native CLI runs one command per capture invocation; see [CLI examples](skills/renderdoc-mcp/references/cli.md). Use MCP for repeated queries and same-session shader edit/replay.
+
+On Windows, package with `scripts/package-release.ps1` using the matching RenderDoc source/build directories, then run the package's `install-codex.ps1`. It installs both executables and the complete skill, updates the named MCP configuration, and stores replaced files outside skill discovery under the Codex backup directory.
 
 | Variable | Required | Description |
 |----------|----------|-------------|

@@ -6,3 +6,14 @@ build/
 *.pdb
 .vs/
 install/
+
+# Local dependency builds, release packages, and agent state.
+/renderdoc-src/
+/dist/
+/.serena/
+
+# Capture evidence stays local; the public test fixture is intentional.
+renderdoc-mcp-export/
+*.log
+*.rdc
+!/tests/fixtures/vkcube.rdc

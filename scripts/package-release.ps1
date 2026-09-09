@@ -23,11 +23,40 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-if(-not $Version.StartsWith("v"))
+if($Version -notmatch '^v[0-9][A-Za-z0-9._+-]*$')
 {
-    throw "Version must start with 'v'."
+    throw "Version must start with v and contain only version characters (no path separators)."
 }
 
+function Get-SafeOutputPath([string]$Path)
+{
+    $full = [IO.Path]::GetFullPath($Path).TrimEnd('\', '/')
+    $current = $full
+    while($current)
+    {
+        if((Test-Path -LiteralPath $current) -and
+            ((Get-Item -LiteralPath $current -Force).Attributes -band [IO.FileAttributes]::ReparsePoint))
+        { throw "Refusing reparse point in output path: $current" }
+        $parent = Split-Path -Parent $current
+        if($parent -eq $current) { break }
+        $current = $parent
+    }
+    return $full
+}
+function Assert-OutputChild([string]$Path)
+{
+    $resolved = Get-SafeOutputPath $Path
+    if(-not $resolved.StartsWith($OutputRoot + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase))
+    { throw "Output target is outside OutputRoot: $resolved" }
+    foreach($source in @($BuildRoot, $BuildDir, $RenderDocRoot, $RenderDocBuildDir, $repoRoot))
+    {
+        $sourceFull = [IO.Path]::GetFullPath($source).TrimEnd('\', '/')
+        if($sourceFull.Equals($resolved, [StringComparison]::OrdinalIgnoreCase) -or
+            $sourceFull.StartsWith($resolved + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase))
+        { throw "Output target contains input source: $resolved" }
+    }
+}
+$OutputRoot = Get-SafeOutputPath $OutputRoot
 $packageName = "renderdoc-mcp-windows-x64-$Version"
 $packageDir = Join-Path $OutputRoot $packageName
 $archivePath = Join-Path $OutputRoot "$packageName.zip"
@@ -65,7 +94,7 @@ function Copy-RequiredFile
         [string]$Target
     )
 
-    if(-not (Test-Path $Source))
+    if(-not (Test-Path -LiteralPath $Source -PathType Leaf))
     {
         throw "Required file not found: $Source"
     }
@@ -76,7 +105,7 @@ function Copy-RequiredFile
         New-Item -ItemType Directory -Path $targetDir -Force | Out-Null
     }
 
-    Copy-Item -Force $Source $Target
+    Copy-Item -Force -LiteralPath $Source -Destination $Target
 }
 
 if(-not (Test-Path $RenderDocRoot))
@@ -91,48 +120,19 @@ if(-not (Test-Path $BuildRoot))
 
 $RenderDocVersion = Get-ConfiguredRenderDocVersion -VersionOverride $RenderDocVersion
 
-New-Item -ItemType Directory -Path $OutputRoot -Force | Out-Null
-
-if(Test-Path $packageDir)
-{
-    Remove-Item -Recurse -Force $packageDir
-}
-
-if(Test-Path $archivePath)
-{
-    Remove-Item -Force $archivePath
-}
-
-if(Test-Path $hashPath)
-{
-    Remove-Item -Force $hashPath
-}
-
-New-Item -ItemType Directory -Path $packageDir -Force | Out-Null
-
 $requiredBuildOutputs = @(
     (Join-Path $BuildDir "renderdoc-mcp.exe"),
-    (Join-Path $BuildDir "renderdoc-cli.exe")
+    (Join-Path $BuildDir "renderdoc-cli.exe"),
+    (Join-Path $BuildDir "renderdoc.dll"),
+    (Join-Path $BuildDir "renderdoc.json")
 )
 
 foreach($path in $requiredBuildOutputs)
 {
-    if(-not (Test-Path $path))
+    if(-not (Test-Path -LiteralPath $path -PathType Leaf))
     {
         throw "Required build output not found: $path"
     }
-}
-
-$installArgs = @(
-    "--install", $BuildRoot,
-    "--config", "Release",
-    "--prefix", $packageDir
-)
-
-& cmake @installArgs
-if($LASTEXITCODE -ne 0)
-{
-    throw "cmake --install failed with exit code $LASTEXITCODE"
 }
 
 $filesToCopy = @(
@@ -140,12 +140,40 @@ $filesToCopy = @(
     @{ Source = (Join-Path $RenderDocBuildDir "dbghelp.dll"); Target = (Join-Path $packageDir "bin\dbghelp.dll") },
     @{ Source = (Join-Path $RenderDocBuildDir "symsrv.dll"); Target = (Join-Path $packageDir "bin\symsrv.dll") },
     @{ Source = (Join-Path $RenderDocBuildDir "symsrv.yes"); Target = (Join-Path $packageDir "bin\symsrv.yes") },
-    @{ Source = "README.md"; Target = (Join-Path $packageDir "README.md") },
-    @{ Source = "README-CN.md"; Target = (Join-Path $packageDir "README-CN.md") },
-    @{ Source = "LICENSE"; Target = (Join-Path $packageDir "LICENSE") },
-    @{ Source = "install-codex.ps1"; Target = (Join-Path $packageDir "install-codex.ps1") },
+    @{ Source = (Join-Path $repoRoot "README.md"); Target = (Join-Path $packageDir "README.md") },
+    @{ Source = (Join-Path $repoRoot "README-CN.md"); Target = (Join-Path $packageDir "README-CN.md") },
+    @{ Source = (Join-Path $repoRoot "LICENSE"); Target = (Join-Path $packageDir "LICENSE") },
+    @{ Source = (Join-Path $repoRoot "install-codex.ps1"); Target = (Join-Path $packageDir "install-codex.ps1") },
+    @{ Source = (Join-Path $repoRoot "docs\skill-integration.md"); Target = (Join-Path $packageDir "docs\skill-integration.md") },
+    @{ Source = (Join-Path $repoRoot "THIRD-PARTY-NOTICES.md"); Target = (Join-Path $packageDir "THIRD-PARTY-NOTICES.md") },
     @{ Source = (Join-Path $RenderDocRoot "LICENSE.md"); Target = (Join-Path $packageDir "RENDERDOC-LICENSE.md") }
 )
+
+# Check every input before removing any previous package or archive.
+foreach($file in $filesToCopy)
+{
+    if(-not (Test-Path -LiteralPath $file.Source -PathType Leaf))
+    { throw "Required input not found: $($file.Source)" }
+}
+foreach($relative in @('skills\renderdoc-mcp\SKILL.md', 'skills\renderdoc-mcp\agents\openai.yaml'))
+{
+    if(-not (Test-Path -LiteralPath (Join-Path $repoRoot $relative) -PathType Leaf))
+    { throw "Required skill input not found: $relative" }
+}
+if(-not (Test-Path -LiteralPath (Join-Path $BuildRoot 'cmake_install.cmake') -PathType Leaf))
+{ throw 'BuildRoot does not contain cmake_install.cmake; configure the release build first.' }
+Get-Command cmake -ErrorAction Stop | Out-Null
+foreach($output in @($packageDir, $archivePath, $hashPath)) { Assert-OutputChild $output }
+New-Item -ItemType Directory -Path $OutputRoot -Force | Out-Null
+foreach($output in @($packageDir, $archivePath, $hashPath))
+{
+    Assert-OutputChild $output
+    if(Test-Path -LiteralPath $output) { Remove-Item -LiteralPath $output -Recurse -Force }
+}
+New-Item -ItemType Directory -Path $packageDir -Force | Out-Null
+$installArgs = @('--install', $BuildRoot, '--config', 'Release', '--prefix', $packageDir)
+& cmake @installArgs
+if($LASTEXITCODE -ne 0) { throw "cmake --install failed with exit code $LASTEXITCODE" }
 
 foreach($file in $filesToCopy)
 {

@@ -113,14 +113,46 @@ nlohmann::json to_json(const core::EventInfo& e) {
     return j;
 }
 
+namespace {
+template <typename T> nlohmann::json optionalJson(const std::optional<T>& value) {
+    return value ? nlohmann::json(*value) : nlohmann::json(nullptr);
+}
+
+nlohmann::json stencilFaceJson(const core::StencilFaceState& f) {
+    return {{"failOperation", f.failOperation}, {"depthFailOperation", f.depthFailOperation},
+            {"passOperation", f.passOperation}, {"function", f.function},
+            {"reference", f.reference}, {"compareMask", f.compareMask}, {"writeMask", f.writeMask}};
+}
+
+nlohmann::json blendEquationJson(const core::BlendEquationState& e) {
+    return {{"source", e.source}, {"destination", e.destination}, {"operation", e.operation}};
+}
+
+nlohmann::json samplerJson(const core::SamplerBindingInfo& s) {
+    return {{"resourceId", resourceIdToString(s.resourceId)},
+            {"addressU", s.addressU}, {"addressV", s.addressV}, {"addressW", s.addressW},
+            {"compareFunction", s.compareFunction}, {"minFilter", s.minFilter},
+            {"magFilter", s.magFilter}, {"mipFilter", s.mipFilter}, {"filterFunction", s.filterFunction},
+            {"maxAnisotropy", s.maxAnisotropy}, {"minLOD", s.minLOD}, {"maxLOD", s.maxLOD},
+            {"mipBias", s.mipBias}, {"borderColorType", s.borderColorType}, {"borderColor", s.borderColor},
+            {"srgbBorder", s.srgbBorder}, {"seamlessCubemaps", s.seamlessCubemaps},
+            {"unnormalized", s.unnormalized}, {"creationTimeConstant", s.creationTimeConstant}};
+}
+} // namespace
+
 nlohmann::json to_json(const core::RenderTargetInfo& rt) {
     return {{"resourceId", resourceIdToString(rt.id)}, {"name", rt.name},
-            {"width", rt.width}, {"height", rt.height}, {"format", rt.format}};
+            {"width", rt.width}, {"height", rt.height}, {"format", rt.format}, {"slot", rt.slot},
+            {"attachmentIndex", optionalJson(rt.attachmentIndex)}, {"viewId", resourceIdToString(rt.viewId)},
+            {"firstMip", rt.firstMip}, {"numMips", rt.numMips},
+            {"firstSlice", rt.firstSlice}, {"numSlices", rt.numSlices}};
 }
 
 nlohmann::json to_json(const core::PipelineState& state) {
     nlohmann::json j;
     j["api"] = graphicsApiToString(state.api);
+    j["eventId"] = state.eventId;
+    j["topology"] = optionalJson(state.topology);
     for (const auto& s : state.shaders) {
         const char* stageStr = shaderStageToString(s.stage);
         std::string key = std::strcmp(stageStr, "ps") == 0 ? "pixelShader" :
@@ -133,9 +165,49 @@ nlohmann::json to_json(const core::PipelineState& state) {
     auto vps = nlohmann::json::array();
     for (const auto& vp : state.viewports) {
         vps.push_back({{"x", vp.x}, {"y", vp.y}, {"width", vp.width}, {"height", vp.height},
-                       {"minDepth", vp.minDepth}, {"maxDepth", vp.maxDepth}});
+                      {"minDepth", vp.minDepth}, {"maxDepth", vp.maxDepth},
+                      {"slot", vp.slot}, {"enabled", vp.enabled}});
     }
     j["viewports"] = vps;
+    auto scissors = nlohmann::json::array();
+    for (const auto& s : state.scissors)
+        scissors.push_back({{"slot", s.slot}, {"x", s.x}, {"y", s.y}, {"width", s.width},
+                            {"height", s.height}, {"enabled", s.enabled}});
+    j["scissors"] = scissors;
+    j["rasterizer"] = nullptr;
+    if (state.rasterizer) {
+        const auto& r = *state.rasterizer;
+        j["rasterizer"] = {{"fillMode", r.fillMode}, {"cullMode", r.cullMode}, {"frontCCW", r.frontCCW},
+            {"depthBias", r.depthBias}, {"depthBiasClamp", r.depthBiasClamp}, {"slopeScaledDepthBias", r.slopeScaledDepthBias},
+            {"depthClip", optionalJson(r.depthClip)}, {"depthClamp", optionalJson(r.depthClamp)},
+            {"depthBiasEnable", optionalJson(r.depthBiasEnable)}, {"scissorEnable", optionalJson(r.scissorEnable)},
+            {"rasterizerDiscard", optionalJson(r.rasterizerDiscard)}, {"multisampleEnable", optionalJson(r.multisampleEnable)},
+            {"antialiasedLines", optionalJson(r.antialiasedLines)}, {"lineWidth", optionalJson(r.lineWidth)},
+            {"forcedSampleCount", optionalJson(r.forcedSampleCount)},
+            {"conservativeRasterization", optionalJson(r.conservativeRasterization)}};
+    }
+    j["depthStencil"] = nullptr;
+    if (state.depthStencil) {
+        const auto& d = *state.depthStencil;
+        j["depthStencil"] = {{"depthEnable", d.depthEnable}, {"depthWrites", d.depthWrites},
+            {"depthFunction", d.depthFunction}, {"stencilEnable", d.stencilEnable},
+            {"depthBoundsEnable", optionalJson(d.depthBoundsEnable)}, {"minDepthBounds", optionalJson(d.minDepthBounds)},
+            {"maxDepthBounds", optionalJson(d.maxDepthBounds)}, {"depthReadOnly", optionalJson(d.depthReadOnly)},
+            {"stencilReadOnly", optionalJson(d.stencilReadOnly)},
+            {"frontFace", stencilFaceJson(d.frontFace)}, {"backFace", stencilFaceJson(d.backFace)}};
+    }
+    j["blend"] = nullptr;
+    if (state.blend) {
+        const auto& b = *state.blend;
+        auto targets = nlohmann::json::array();
+        for (const auto& t : b.targets)
+            targets.push_back({{"slot", t.slot}, {"enabled", t.enabled}, {"writeMask", t.writeMask},
+                {"logicOperationEnabled", t.logicOperationEnabled}, {"logicOperation", t.logicOperation},
+                {"colorBlend", blendEquationJson(t.colorBlend)}, {"alphaBlend", blendEquationJson(t.alphaBlend)}});
+        j["blend"] = {{"alphaToCoverage", b.alphaToCoverage}, {"alphaToOne", optionalJson(b.alphaToOne)},
+            {"independentBlend", optionalJson(b.independentBlend)}, {"sampleMask", optionalJson(b.sampleMask)},
+            {"sampleMaskEnabled", optionalJson(b.sampleMaskEnabled)}, {"blendFactor", b.blendFactor}, {"targets", targets}};
+    }
     return j;
 }
 
@@ -145,10 +217,30 @@ nlohmann::json to_json(const core::StageBindings& b) {
     auto serializeBindings = [](const std::vector<core::ShaderBindingDetail>& vec) {
         auto arr = nlohmann::json::array();
         for (const auto& bd : vec) {
-            nlohmann::json item = {{"name", bd.name}, {"bindPoint", bd.bindPoint}};
-            if (bd.byteSize > 0) item["byteSize"] = bd.byteSize;
+            nlohmann::json item = {{"name", bd.name},
+                {"bindPoint", bd.bindPointKnown ? nlohmann::json(bd.bindPoint) : nlohmann::json(nullptr)},
+                {"bindSet", optionalJson(bd.bindSet)}, {"arrayElement", optionalJson(bd.arrayElement)},
+                {"arraySize", optionalJson(bd.arraySize)}, {"reflectionIndex", optionalJson(bd.reflectionIndex)},
+                {"bufferBacked", optionalJson(bd.bufferBacked)}, {"logicalBindName", bd.logicalBindName},
+                {"bindingSource", bd.descriptor ? "descriptor" : "reflection"}, {"resourceId", nullptr}};
+            if (bd.byteSize > 0) item["byteSize"] = bd.byteSize; // reflection size, retained for compatibility
             if (bd.variableCount > 0) item["variables"] = bd.variableCount;
-            arr.push_back(item);
+            if (bd.descriptor) {
+                const auto& d = *bd.descriptor;
+                item["resourceId"] = resourceIdToString(d.resourceId);
+                item["descriptor"] = {{"type", d.type}, {"format", d.format}, {"flags", d.flags},
+                    {"resourceId", resourceIdToString(d.resourceId)}, {"viewId", resourceIdToString(d.viewId)},
+                    {"secondaryResourceId", resourceIdToString(d.secondaryResourceId)},
+                    {"descriptorStore", resourceIdToString(d.descriptorStore)},
+                    {"descriptorByteOffset", d.descriptorByteOffset}, {"descriptorByteSize", d.descriptorByteSize},
+                    {"byteOffset", d.byteOffset}, {"byteSize", d.byteSize}, {"dynamicByteOffset", d.dynamicByteOffset},
+                    {"elementByteSize", d.elementByteSize}, {"counterByteOffset", d.counterByteOffset},
+                    {"bufferStructCount", d.bufferStructCount}, {"textureType", d.textureType},
+                    {"firstMip", d.firstMip}, {"numMips", d.numMips}, {"firstSlice", d.firstSlice}, {"numSlices", d.numSlices},
+                    {"minLODClamp", d.minLODClamp}, {"swizzle", d.swizzle}, {"staticallyUnused", d.staticallyUnused}};
+                if (d.sampler) item["descriptor"]["sampler"] = samplerJson(*d.sampler);
+            }
+            arr.push_back(std::move(item));
         }
         return arr;
     };
@@ -206,7 +298,8 @@ nlohmann::json to_json(const core::CaptureStats& s) {
                       {"dispatchCount", p.dispatchCount}, {"totalTriangles", p.totalTriangles}});
     auto td = nlohmann::json::array();
     for (const auto& d : s.topDraws)
-        td.push_back({{"eventId", d.eventId}, {"name", d.name}, {"numIndices", d.numIndices}});
+        td.push_back({{"eventId", d.eventId}, {"name", d.name}, {"numIndices", d.numIndices},
+                      {"numInstances", d.numInstances}, {"estimatedTriangles", d.estimatedTriangles}});
     auto lr = nlohmann::json::array();
     for (const auto& r : s.largestResources)
         lr.push_back({{"name", r.name}, {"byteSize", r.byteSize}, {"type", r.type},

@@ -80,7 +80,8 @@ void printUsage(const char* argv0) {
               << "  info\n"
               << "  events [--filter TEXT]\n"
               << "  draws  [--filter TEXT]\n"
-              << "  pipeline [-e EID]\n"
+              << "  pipeline [-e EID]  (complete state JSON)\n"
+              << "  bindings [-e EID]  (actual descriptor/resource JSON)\n"
               << "  shader STAGE [-e EID]   (STAGE: vs|hs|ds|gs|ps|cs)\n"
               << "  resources [--type TYPE]\n"
               << "  export-rt IDX -o DIR [-e EID]\n"
@@ -107,7 +108,9 @@ void printUsage(const char* argv0) {
               << "  diff FILE_A FILE_B [--draws|--resources|--stats|--pipeline MARKER|--framebuffer]\n"
               << "  pass-stats\n"
               << "  pass-deps\n"
-              << "  unused-targets\n";
+              << "  unused-targets\n"
+              << "  counters [--list] [--name FILTER] [-e EID]\n"
+              << "  cbuffer --stage STAGE [--index N] [-e EID]\n";
 }
 
 Args parseArgs(int argc, char* argv[]) {
@@ -171,7 +174,9 @@ Args parseArgs(int argc, char* argv[]) {
         } else if (tok == "--primitive" && i + 1 < argc) {
             a.primitive = parseUint32(argv[++i], "--primitive");
         } else if (tok == "--index" && i + 1 < argc) {
-            a.index = parseUint32(argv[++i], "--index");
+            const auto index = parseUint32(argv[++i], "--index");
+            if (a.command == "cbuffer") a.cbufferIndex = index;
+            else a.index = index;
         } else if (tok == "--view" && i + 1 < argc) {
             a.view = parseUint32(argv[++i], "--view");
         } else if (tok == "--trace") {
@@ -228,8 +233,6 @@ Args parseArgs(int argc, char* argv[]) {
             a.listMode = true;
         } else if (tok == "--name" && i + 1 < argc) {
             a.counterFilter = argv[++i];
-        } else if (tok == "--index" && i + 1 < argc) {
-            a.cbufferIndex = parseUint32(argv[++i], "--index");
         } else {
             a.positional.push_back(tok);
         }

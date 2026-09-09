@@ -133,8 +133,8 @@ if(RENDERDOC_DIR)
     target_link_libraries(renderdoc-mcp PRIVATE renderdoc-mcp-lib)
 
     # renderdoc-cli — one-shot compound-command CLI
-    add_executable(renderdoc-cli src/cli/main.cpp src/cli/cli_parse.cpp src/core/replay_marker.cpp)
-    target_link_libraries(renderdoc-cli PRIVATE renderdoc-core)
+    add_executable(renderdoc-cli src/cli/main.cpp src/cli/cli_parse.cpp src/core/replay_marker.cpp src/mcp/action_flags.cpp)
+    target_link_libraries(renderdoc-cli PRIVATE renderdoc-core renderdoc-mcp-proto)
 
     # Locate RenderDoc runtime files for local execution and packaging.
     if(RENDERDOC_BUILD_DIR)

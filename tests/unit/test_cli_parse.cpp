@@ -202,3 +202,15 @@ TEST(ParseArgs, DefaultValues) {
     EXPECT_EQ(a.minSeverity, "high");
     EXPECT_DOUBLE_EQ(a.threshold, 0.0);
 }
+
+TEST(ParseArgs, CBufferIndexSelectsContents) {
+    const auto args = parse({"cli", "test.rdc", "cbuffer", "--index", "3", "--stage", "ps"});
+    ASSERT_TRUE(args.cbufferIndex.has_value());
+    EXPECT_EQ(*args.cbufferIndex, 3u);
+}
+
+TEST(ParseArgs, DebugVertexIndexKeepsMeaning) {
+    const auto args = parse({"cli", "test.rdc", "debug", "vertex", "0", "--index", "7"});
+    EXPECT_EQ(args.index, 7u);
+    EXPECT_FALSE(args.cbufferIndex.has_value());
+}

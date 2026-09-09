@@ -7,6 +7,7 @@ FetchContent_MakeAvailable(googletest)
 include(GoogleTest)
 
 function(copy_renderdoc_runtime_to_test target_name)
+    target_sources(${target_name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/replay_marker.cpp)
     if(RENDERDOC_DLL)
         add_custom_command(TARGET ${target_name} POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different "${RENDERDOC_DLL}" "$<TARGET_FILE_DIR:${target_name}>")
@@ -56,6 +57,11 @@ if(TARGET renderdoc-mcp-lib)
     target_link_libraries(test-diff-algo PRIVATE renderdoc-core GTest::gtest_main)
     gtest_discover_tests(test-diff-algo PROPERTIES LABELS unit DISCOVERY_MODE PRE_TEST)
     copy_renderdoc_runtime_to_test(test-diff-algo)
+
+    add_executable(test-analysis-core unit/test_analysis_core.cpp)
+    target_link_libraries(test-analysis-core PRIVATE renderdoc-core GTest::gtest_main)
+    gtest_discover_tests(test-analysis-core PROPERTIES LABELS unit DISCOVERY_MODE PRE_TEST)
+    copy_renderdoc_runtime_to_test(test-analysis-core)
 
     add_executable(test-capture integration/test_capture.cpp)
     target_link_libraries(test-capture PRIVATE renderdoc-core GTest::gtest_main)

@@ -145,16 +145,13 @@ json McpServer::handleInitialize(const json& msg)
 {
     json id = msg.value("id", json(nullptr));
 
-    // Validate client protocol version for compatibility
+    // Negotiate the protocol rather than rejecting a newer client. MCP requires
+    // the server to offer a supported version; the client decides compatibility.
     static constexpr const char* kSupportedProtocolVersion = "2025-03-26";
     json params = msg.value("params", json::object());
-    if (params.contains("protocolVersion")) {
-        std::string clientVersion = params["protocolVersion"].get<std::string>();
-        if (clientVersion != kSupportedProtocolVersion) {
-            return makeError(id, -32602,
-                "Unsupported protocol version: " + clientVersion +
-                " (server supports " + kSupportedProtocolVersion + ")");
-        }
+    if (!params.is_object() ||
+        (params.contains("protocolVersion") && !params["protocolVersion"].is_string())) {
+        return makeError(id, -32602, "Invalid initialize parameters or protocolVersion");
     }
 
     json result;

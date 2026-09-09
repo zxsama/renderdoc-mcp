@@ -228,10 +228,18 @@ TEST_F(McpServerTest, Shutdown_ReturnsEmptyResult)
     EXPECT_TRUE(resp["result"].is_object());
 }
 
-TEST_F(McpServerTest, Initialize_UnsupportedProtocolVersion_ReturnsError)
+TEST_F(McpServerTest, Initialize_NewerProtocolVersion_NegotiatesSupportedVersion)
 {
     auto resp = m_server->handleMessage(makeRequest("initialize",
-        {{"protocolVersion", "9999-01-01"}}));
+        {{"protocolVersion", "2025-11-25"}}));
+    ASSERT_TRUE(resp.contains("result"));
+    EXPECT_EQ(resp["result"]["protocolVersion"], "2025-03-26");
+}
+
+TEST_F(McpServerTest, Initialize_InvalidProtocolType_ReturnsError)
+{
+    auto resp = m_server->handleMessage(makeRequest("initialize",
+        {{"protocolVersion", 2025}}));
     ASSERT_TRUE(resp.contains("error"));
     EXPECT_EQ(resp["error"]["code"], -32602);
 }

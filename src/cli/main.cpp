@@ -24,6 +24,7 @@
 #include "core/pass_analysis.h"
 #include "core/counters.h"
 #include "core/cbuffer.h"
+#include "mcp/serialization.h"
 
 #include <cstdlib>
 #include <fstream>
@@ -118,57 +119,18 @@ static void cmdDraws(Session& session, const std::string& filter) {
 }
 
 static void cmdPipeline(Session& session, std::optional<uint32_t> eid) {
-    PipelineState ps = getPipelineState(session, eid);
+    std::cout << renderdoc::mcp::to_json(getPipelineState(session, eid)).dump(2) << "\n";
+}
 
-    std::cout << "API: " << apiName(ps.api) << "\n\n";
-
-    if (!ps.shaders.empty()) {
-        std::cout << "Shaders:\n"
-                  << "Stage\tShaderID\tEntryPoint\n";
-        for (const auto& sh : ps.shaders) {
-            std::cout << stageName(sh.stage) << "\t"
-                      << sh.shaderId         << "\t"
-                      << sh.entryPoint       << "\n";
-        }
-        std::cout << "\n";
-    }
-
-    if (!ps.renderTargets.empty()) {
-        std::cout << "Render targets:\n"
-                  << "ID\tName\tWidth\tHeight\tFormat\n";
-        for (const auto& rt : ps.renderTargets) {
-            std::cout << rt.id     << "\t"
-                      << rt.name   << "\t"
-                      << rt.width  << "\t"
-                      << rt.height << "\t"
-                      << rt.format << "\n";
-        }
-        std::cout << "\n";
-    }
-
-    if (ps.depthTarget) {
-        const auto& dt = *ps.depthTarget;
-        std::cout << "Depth target:\n"
-                  << "ID\tName\tWidth\tHeight\tFormat\n"
-                  << dt.id     << "\t"
-                  << dt.name   << "\t"
-                  << dt.width  << "\t"
-                  << dt.height << "\t"
-                  << dt.format << "\n\n";
-    }
-
-    if (!ps.viewports.empty()) {
-        std::cout << "Viewports:\n"
-                  << "X\tY\tW\tH\tMinZ\tMaxZ\n";
-        for (const auto& vp : ps.viewports) {
-            std::cout << vp.x        << "\t"
-                      << vp.y        << "\t"
-                      << vp.width    << "\t"
-                      << vp.height   << "\t"
-                      << vp.minDepth << "\t"
-                      << vp.maxDepth << "\n";
-        }
-    }
+static void cmdBindings(Session& session, std::optional<uint32_t> eid) {
+    const auto bindings = getBindings(session, eid);
+    nlohmann::json stages = nlohmann::json::object();
+    for (const auto& [stage, bound] : bindings)
+        stages[renderdoc::mcp::shaderStageToString(stage)] = renderdoc::mcp::to_json(bound);
+    nlohmann::json result = {{"api", apiName(session.status().api)},
+                             {"eventId", eid.value_or(session.currentEventId())},
+                             {"stages", stages}};
+    std::cout << result.dump(2) << "\n";
 }
 
 static void cmdShader(Session& session, const std::string& stageStr,
@@ -651,10 +613,10 @@ static int cmdAssertPixel(Session& session, const std::vector<std::string>& posi
     return result.pass ? 0 : 1;
 }
 
-static int cmdAssertState(const std::vector<std::string>& positional,
+static int cmdAssertState(Session& session, const std::vector<std::string>& positional,
                           const std::string& expectStr) {
     // assert-state EID PATH --expect VALUE
-    // positional[0] = EID (informational), positional[1] = PATH (the actual value path)
+    // Query the requested event and resolve the same serialized path used by MCP.
     if (positional.size() < 2) {
         std::cerr << "error: 'assert-state' requires EID PATH\n";
         std::exit(1);
@@ -664,14 +626,9 @@ static int cmdAssertState(const std::vector<std::string>& positional,
         std::exit(1);
     }
 
-    std::string path = positional[1];
-    // The "actual" value is the path itself for CLI; core assertState compares actual vs expected
-    // In CLI context, actual is read by the caller; we pass path as actual for display purposes
-    // The assertState API: assertState(path, actual, expected)
-    // For CLI we treat positional[1] as the path, and expectStr as the expected value.
-    // The actual value would need to be obtained separately; for the CLI we pass an empty actual
-    // so the assertion will show what it compares. This is consistent with assertState's role.
-    auto result = assertState(path, "", expectStr);
+    const auto eventId = renderdoc::cli::parseUint32(positional[0], "assert-state EID");
+    const auto state = getPipelineState(session, eventId);
+    auto result = assertStateValue(renderdoc::mcp::to_json(state), positional[1], expectStr);
     std::cout << (result.pass ? "pass" : "FAIL") << ": " << result.message << "\n";
     for (const auto& kv : result.details)
         std::cout << "  " << kv.first << ": " << kv.second << "\n";
@@ -1179,6 +1136,8 @@ int main(int argc, char* argv[]) {
             cmdDraws(session, args.filter);
         } else if (cmd == "pipeline") {
             cmdPipeline(session, args.eventId);
+        } else if (cmd == "bindings") {
+            cmdBindings(session, args.eventId);
         } else if (cmd == "shader") {
             if (args.positional.empty()) {
                 std::cerr << "error: 'shader' requires a stage argument (vs|hs|ds|gs|ps|cs)\n";
@@ -1226,7 +1185,7 @@ int main(int argc, char* argv[]) {
             session.close();
             return rc;
         } else if (cmd == "assert-state") {
-            int rc = cmdAssertState(args.positional, args.expectStr);
+            int rc = cmdAssertState(session, args.positional, args.expectStr);
             session.close();
             return rc;
         } else if (cmd == "assert-image") {

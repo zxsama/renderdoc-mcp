@@ -61,7 +61,7 @@ protected:
 #endif
         ASSERT_TRUE(s_session.isOpen());
 
-        auto draws = s_registry.callTool("list_draws", ToolContext{s_session, s_diffSession}, {});
+        auto draws = s_registry.callTool("list_draws", ToolContext{s_session, s_diffSession}, json::object());
         ASSERT_TRUE(draws.contains("draws"));
         ASSERT_GT(draws["draws"].size(), 0u);
         s_firstDrawEid = draws["draws"][0]["eventId"].get<uint32_t>();
@@ -97,7 +97,7 @@ bool Phase2ToolTest::s_skipAll = false;
 // -- shader_encodings ---------------------------------------------------------
 
 TEST_F(Phase2ToolTest, ShaderEncodings_ReturnsList) {
-    auto result = s_registry.callTool("shader_encodings", ToolContext{s_session, s_diffSession}, {});
+    auto result = s_registry.callTool("shader_encodings", ToolContext{s_session, s_diffSession}, json::object());
     EXPECT_TRUE(result.contains("encodings"));
     EXPECT_TRUE(result["encodings"].is_array());
     EXPECT_GT(result["encodings"].size(), 0u);
@@ -127,6 +127,9 @@ TEST_F(Phase2ToolTest, ExportSnapshot_CreatesFiles) {
     std::string tmpDir = (fs::temp_directory_path() / "rdc_snapshot_test").string();
     fs::remove_all(tmpDir);
 
+    // Snapshot must select its explicit event even when the logical cursor
+    // points elsewhere, and must restore that cursor afterwards.
+    s_session.open(TEST_RDC_PATH);
     auto result = s_registry.callTool("export_snapshot", ToolContext{s_session, s_diffSession},
         {{"eventId", s_firstDrawEid}, {"outputDir", tmpDir}});
 
@@ -135,6 +138,10 @@ TEST_F(Phase2ToolTest, ExportSnapshot_CreatesFiles) {
     EXPECT_GT(result["files"].size(), 0u);
     EXPECT_TRUE(fs::exists(fs::path(tmpDir) / "manifest.json"));
     EXPECT_TRUE(fs::exists(fs::path(tmpDir) / "pipeline.json"));
+    EXPECT_TRUE(fs::exists(fs::path(tmpDir) / "color0.png"));
+    EXPECT_EQ(s_session.currentEventId(), 0u);
+    s_registry.callTool("goto_event", ToolContext{s_session, s_diffSession},
+        {{"eventId", s_firstDrawEid}});
 
     fs::remove_all(tmpDir);
 }
@@ -214,8 +221,8 @@ TEST_F(Phase2ToolTest, AssertCount_EventsExact) {
 // -- assert_clean -------------------------------------------------------------
 
 TEST_F(Phase2ToolTest, AssertClean_ReturnsResult) {
-    auto result = s_registry.callTool("assert_clean", ToolContext{s_session, s_diffSession}, {});
+    auto result = s_registry.callTool("assert_clean", ToolContext{s_session, s_diffSession}, json::object());
     EXPECT_TRUE(result.contains("pass"));
-    EXPECT_TRUE(result.contains("count"));
-    EXPECT_TRUE(result.contains("minSeverity"));
+    EXPECT_TRUE(result.at("details").contains("count"));
+    EXPECT_TRUE(result.at("details").contains("minSeverity"));
 }

@@ -15,8 +15,8 @@ jobs:
       - name: Configure CMake
         run: cmake -B build -DBUILD_TESTING=ON
 
-      - name: Build test-unit
-        run: cmake --build build --config Release --target test-unit
+      - name: Build unit tests
+        run: cmake --build build --config Release
 
       - name: Run unit tests
         run: ctest --test-dir build -L unit -C Release --output-on-failure
@@ -27,17 +27,29 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Read RenderDoc version
+        id: renderdoc-version
+        shell: pwsh
+        run: |
+          $version = (Get-Content -LiteralPath "renderdoc-version.txt" -Raw).Trim()
+          if (-not $version.StartsWith("v"))
+          {
+            throw "renderdoc-version.txt must start with 'v'."
+          }
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
       - name: Cache renderdoc source and build
         id: cache-renderdoc
         uses: actions/cache@v4
         with:
           path: |
             renderdoc-src
-          key: renderdoc-v1.36-${{ runner.os }}-msbuild-v3
+          key: renderdoc-${{ steps.renderdoc-version.outputs.version }}-${{ runner.os }}-msbuild-v3
 
       - name: Clone renderdoc
         if: steps.cache-renderdoc.outputs.cache-hit != 'true'
-        run: git clone --depth 1 --branch v1.36 https://github.com/baldurk/renderdoc.git renderdoc-src
+        shell: pwsh
+        run: git clone --depth 1 --branch "${{ steps.renderdoc-version.outputs.version }}" https://github.com/baldurk/renderdoc.git renderdoc-src
 
       - name: Build renderdoc with MSBuild
         if: steps.cache-renderdoc.outputs.cache-hit != 'true'
@@ -58,5 +70,5 @@ jobs:
       - name: Build all
         run: cmake --build build --config Release
 
-      - name: Run integration tests
-        run: ctest --test-dir build -L integration -C Release --output-on-failure
+      - name: Run core and integration tests
+        run: ctest --test-dir build -C Release --output-on-failure

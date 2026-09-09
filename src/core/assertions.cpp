@@ -9,6 +9,9 @@
 #include "core/session.h"
 
 #include <cmath>
+#include <cctype>
+#include <limits>
+#include <nlohmann/json.hpp>
 #include <memory>
 #include <sstream>
 
@@ -83,6 +86,59 @@ AssertResult assertState(const std::string& path,
         result.message = path + " = " + actual + " (expected " + expected + ")";
     }
     return result;
+}
+
+AssertResult assertStateValue(const nlohmann::json& state,
+                              const std::string& path,
+                              const std::string& expected) {
+    auto invalid = [&]() -> void {
+        throw CoreError(CoreError::Code::InvalidPath, "Invalid or unavailable state path: " + path);
+    };
+    const nlohmann::json* value = &state;
+    size_t pos = 0;
+    if (path.empty()) invalid();
+    while (pos < path.size()) {
+        const size_t begin = pos;
+        while (pos < path.size() && path[pos] != '.' && path[pos] != '[' && path[pos] != ']') ++pos;
+        if (pos == begin) invalid();
+        const auto field = path.substr(begin, pos - begin);
+        if (value->is_object()) {
+            auto it = value->find(field);
+            if (it == value->end()) invalid();
+            value = &*it;
+        } else if (value->is_array()) {
+            size_t index = 0;
+            for (unsigned char c : field) {
+                if (!std::isdigit(c) || index > (std::numeric_limits<size_t>::max() - (c - '0')) / 10) invalid();
+                index = index * 10 + (c - '0');
+            }
+            if (index >= value->size()) invalid();
+            value = &(*value)[index];
+        } else invalid();
+        while (pos < path.size() && path[pos] == '[') {
+            ++pos;
+            const size_t indexBegin = pos;
+            size_t index = 0;
+            while (pos < path.size() && std::isdigit(static_cast<unsigned char>(path[pos]))) {
+                const size_t digit = path[pos++] - '0';
+                if (index > (std::numeric_limits<size_t>::max() - digit) / 10) invalid();
+                index = index * 10 + digit;
+            }
+            if (pos == indexBegin || pos >= path.size() || path[pos++] != ']' ||
+                !value->is_array() || index >= value->size()) invalid();
+            value = &(*value)[index];
+        }
+        if (pos < path.size()) {
+            if (path[pos++] != '.' || pos == path.size()) invalid();
+        }
+    }
+    if (value->is_null() || !value->is_primitive()) invalid();
+    std::string normalizedExpected = expected;
+    if (value->is_boolean()) {
+        for (char& c : normalizedExpected) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    const auto actual = value->is_string() ? value->get<std::string>() : value->dump();
+    return assertState(path, actual, normalizedExpected);
 }
 
 // --- assert_image ---

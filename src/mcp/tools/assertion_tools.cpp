@@ -9,53 +9,6 @@
 
 namespace renderdoc::mcp::tools {
 
-// JSON path navigation helper — lives in MCP layer where nlohmann::json is available.
-// Navigates a JSON object by dot-separated path with [N] array index support.
-static nlohmann::json navigatePath(const nlohmann::json& root, const std::string& path) {
-    nlohmann::json current = root;
-    std::string segment;
-    std::istringstream stream(path);
-
-    while (std::getline(stream, segment, '.')) {
-        auto bracket = segment.find('[');
-        if (bracket != std::string::npos) {
-            std::string field = segment.substr(0, bracket);
-            auto closeBracket = segment.find(']', bracket);
-            if (closeBracket == std::string::npos)
-                throw core::CoreError(core::CoreError::Code::InvalidPath, "Unclosed bracket in: " + path);
-            int index = 0;
-            try {
-                index = std::stoi(segment.substr(bracket + 1, closeBracket - bracket - 1));
-            } catch (const std::exception&) {
-                throw core::CoreError(core::CoreError::Code::InvalidPath,
-                    "Invalid array index in path: " + segment);
-            }
-            if (!field.empty()) {
-                if (!current.contains(field))
-                    throw core::CoreError(core::CoreError::Code::InvalidPath, "Field not found: " + field);
-                current = current[field];
-            }
-            if (!current.is_array() || index < 0 || index >= static_cast<int>(current.size()))
-                throw core::CoreError(core::CoreError::Code::InvalidPath, "Invalid array index: " + std::to_string(index));
-            current = current[index];
-        } else {
-            if (!current.contains(segment))
-                throw core::CoreError(core::CoreError::Code::InvalidPath, "Field not found: " + segment);
-            current = current[segment];
-        }
-    }
-    return current;
-}
-
-// Normalize a JSON value to string for comparison (bools lowercase, etc.)
-static std::string jsonValueToString(const nlohmann::json& value) {
-    if (value.is_boolean()) return value.get<bool>() ? "true" : "false";
-    if (value.is_number_integer()) return std::to_string(value.get<int64_t>());
-    if (value.is_number_float()) return std::to_string(value.get<double>());
-    if (value.is_string()) return value.get<std::string>();
-    return value.dump();
-}
-
 void registerAssertionTools(ToolRegistry& registry) {
 
     registry.registerTool({
@@ -106,14 +59,8 @@ void registerAssertionTools(ToolRegistry& registry) {
             auto path = args["path"].get<std::string>();
             auto expected = args["expected"].get<std::string>();
 
-            // JSON navigation happens here in MCP layer, not in core
             auto pipeState = core::getPipelineState(session, eventId);
-            nlohmann::json pipeJson = to_json(pipeState);
-            nlohmann::json value = navigatePath(pipeJson, path);
-            std::string actual = jsonValueToString(value);
-
-            // Core just does the string comparison
-            auto result = core::assertState(path, actual, expected);
+            auto result = core::assertStateValue(to_json(pipeState), path, expected);
             return to_json(result);
         }
     });
