@@ -120,7 +120,7 @@ jobs:
               "- bin/renderdoc-mcp.exe",
               "- bin/renderdoc-cli.exe",
               "- RenderDoc runtime files, including bin/renderdoc.dll and bin/renderdoc.json",
-              "- skills/renderdoc-mcp",
+              "- skills/renderdoc",
               "- install-codex.ps1",
               "- license files",
               "",

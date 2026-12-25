@@ -4,10 +4,10 @@ This fork builds on [JiaboLi-GitHub/renderdoc-mcp](https://github.com/JiaboLi-Gi
 
 The analysis workflows and selected native-query improvements were informed by:
 
-- [BANANASJIM/rdc-cli](https://github.com/BANANASJIM/rdc-cli), release v0.6.3 and source revision `ae559ee015e63ff0785d232c0dd35df60db14acb`. Copyright (c) 2024 BANANASJIM.
+- [BANANASJIM/rdc-cli](https://github.com/BANANASJIM/rdc-cli), capture analysis and regression workflows. Copyright (c) 2024 BANANASJIM.
 - [rudybear/renderdoc-skill](https://github.com/rudybear/renderdoc-skill), the `renderdoc-gpu-debug` workflow. Copyright (c) 2025 Alexey Medvedev.
 
-Both projects use the MIT License. The following permission notice is retained for the reviewed and adapted material:
+Both projects use the MIT License. The [skill notices](skills/renderdoc/THIRD-PARTY-NOTICES.md) list the exact source revisions. Retain the following permission notice with adapted material.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

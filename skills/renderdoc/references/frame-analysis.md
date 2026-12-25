@@ -6,6 +6,8 @@ Use this procedure for an entire frame or a substantial rendering stage. For a s
 
 Read `get_capture_info`, `list_passes`, `get_pass_statistics`, and `get_log` sequentially. Use `get_stats` for geometric and resource-size candidates, not measured GPU cost. Inspect `list_events` for compute, copy, clear, resolve, and presentation work that a draw-only view can hide.
 
+Use the EIDs returned by the event list. List counts can reflect the filter and limit, and event IDs can have gaps.
+
 Retain returned Pass event ranges and whether each range is synthetic. Marker names describe application intent; synthetic groups derive from changes in outputs and actions. Neither alone proves an engine-level Pass boundary. Duplicate names need event ranges to disambiguate them.
 
 For marker-based Passes use `get_pass_info` with its event ID. `get_pass_attachments` inspects the containing Pass's first draw/dispatch; use `get_pipeline_state` for an exact event's attachments. Inspect color/depth IDs, formats, and dimensions. Consult returned attachment fields; do not assume load/store operations are available on every API.
@@ -23,7 +25,7 @@ The dependency graph is conservative at resource granularity. It preserves possi
 
 Use an early representative draw/dispatch to explain the algorithm, then find the last relevant writer to show its completed result. Do not export the first draw and label it the whole Pass.
 
-For a color output, execute `goto_event` for the selected writer, then `export_render_target` with the actual attachment slot. For depth, a UAV texture, a chosen mip, or an array layer, obtain its resource ID, navigate to the desired event, and call `export_texture` with `resourceId`, `mip`, and `layer`. Use `export_buffer` for buffer outputs. A marker or copy event may not expose a color attachment: export the known resource instead.
+For a color output, execute `goto_event` for the selected writer, then `export_render_target` with the actual attachment slot. For depth, a UAV texture, a chosen mip, or an array layer, obtain its resource ID, navigate to the desired event, and call `export_texture` with `resourceId`, `mip`, and `layer`. For buffer outputs use `export_buffer` with byte `offset` and `size` to limit the read. A zero size requests the whole buffer. Decode using the verified stride and format. A marker or copy event may not expose a color attachment: export the known resource instead.
 
 Inspect useful images and check numeric data when formats need interpretation. Record whether an image shows a partial stage, a completed stage, or eventual presentation output. The last draw's RT is not automatically the presented image.
 

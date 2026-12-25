@@ -26,9 +26,11 @@ function Expect-Failure([scriptblock]$Action, [string]$Message)
 try
 {
     foreach($relative in @('bin\renderdoc-mcp.exe', 'bin\renderdoc-cli.exe', 'bin\renderdoc.dll',
-        'bin\d3dcompiler_47.dll', 'bin\dbghelp.dll', 'bin\symsrv.dll', 'bin\symsrv.yes',
-        'skills\renderdoc-mcp\SKILL.md', 'skills\renderdoc-mcp\agents\openai.yaml'))
+        'bin\d3dcompiler_47.dll', 'bin\dbghelp.dll', 'bin\symsrv.dll', 'bin\symsrv.yes'))
     { Write-Fixture (Join-Path $package $relative) 'fixture' }
+    $skillDir = Join-Path $package 'skills'
+    New-Item -ItemType Directory -Path $skillDir | Out-Null
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\skills\renderdoc') -Destination $skillDir -Recurse
     Write-Fixture (Join-Path $package 'bin\renderdoc.json') '{"layer":{"name":"VK_LAYER_RENDERDOC_Capture","library_path":"./renderdoc.dll"}}'
     $chinese = ([string][char]0x4E2D) + [char]0x6587
     $config = @'
@@ -67,7 +69,10 @@ LANG = "fixture"
     $command = [regex]::Match($updated, '(?m)^command = (".*")\r?$').Groups[1].Value | ConvertFrom-Json
     Assert ($command -eq (Join-Path $customInstall 'bin\renderdoc-mcp.exe')) 'escaped command round trips apostrophe and backslashes'
     Assert (Test-Path -LiteralPath (Join-Path $customInstall 'bin\renderdoc.dll')) 'runtime DLL installed'
-    Assert (Test-Path -LiteralPath (Join-Path $testHome 'skills\renderdoc-mcp\SKILL.md')) 'skill installed'
+    Assert (Test-Path -LiteralPath (Join-Path $testHome 'skills\renderdoc\SKILL.md')) 'skill installed'
+    $prompt = [IO.File]::ReadAllText((Join-Path $testHome 'skills\renderdoc\agents\openai.yaml'))
+    Assert ($prompt -cmatch '\$renderdoc(?![\w-])') 'default prompt invokes the installed skill'
+    Assert (Test-Path -LiteralPath (Join-Path $testHome 'skills\renderdoc\references\cli.md')) 'references installed'
     & $Installer -PackageRoot $package -CodexHome $testHome -InstallRoot $customInstall -SkipPathUpdate
     Assert (@(Get-ChildItem -LiteralPath (Join-Path $testHome 'skills') -Directory).Count -eq 1) 'repeat install leaves exactly one discoverable skill'
     $backups = @(Get-ChildItem -LiteralPath (Join-Path $testHome 'backups\renderdoc-mcp') -Directory)
@@ -76,8 +81,22 @@ LANG = "fixture"
     & $Installer -PackageRoot $package -CodexHome $testHome -InstallRoot $customInstall -SkipPathUpdate -Force
     Assert (@(Get-ChildItem -LiteralPath (Join-Path $testHome 'backups\renderdoc-mcp') -Directory).Count -eq 2) 'force cleans only current backup'
     $defaultHome = Join-Path $testRoot 'default-home'
+    $legacyEntry = Join-Path $defaultHome 'skills\renderdoc-mcp\SKILL.md'
+    $legacyText = "---`nname: renderdoc-mcp`ndescription: legacy fixture`n---`n"
+    Write-Fixture $legacyEntry $legacyText
     & $Installer -PackageRoot $package -CodexHome $defaultHome -SkipPathUpdate
     Assert (Test-Path -LiteralPath (Join-Path $defaultHome 'vendor_imports\renderdoc-mcp\bin\renderdoc-mcp.exe')) 'default install root works'
+    Assert (-not (Test-Path -LiteralPath $legacyEntry)) 'upgrade removes the previous discovery entry'
+    $archived = @(Get-ChildItem -LiteralPath (Join-Path $defaultHome 'backups') -Filter SKILL.md -Recurse)
+    Assert ($archived.Count -eq 1 -and [IO.File]::ReadAllText($archived[0].FullName) -eq $legacyText) 'previous skill backed up'
+    $fresh = [IO.File]::ReadAllText((Join-Path $defaultHome 'config.toml'))
+    Assert ($fresh.Contains('[mcp_servers.renderdoc-mcp]') -and $fresh.Contains('tool_timeout_sec = 600')) 'fresh MCP registration supports large captures'
+    $managedHome = Join-Path $testRoot 'managed-home'
+    $managedEntry = Join-Path $managedHome 'skills\renderdoc\SKILL.md'
+    Write-Fixture $managedEntry 'managed separately'
+    & $Installer -PackageRoot $package -CodexHome $managedHome -SkipPathUpdate -SkipSkillInstall
+    Assert ([IO.File]::ReadAllText($managedEntry) -eq 'managed separately') 'external skill is untouched'
+    Assert (Test-Path -LiteralPath (Join-Path $managedHome 'config.toml')) 'MCP configured independently of skill'
     $lastLineHome = Join-Path $testRoot 'last-line-home'
     Write-Fixture (Join-Path $lastLineHome 'config.toml') "[mcp_servers.renderdoc-mcp]`ncommand = 'old'`nargs = ['old']"
     & $Installer -PackageRoot $package -CodexHome $lastLineHome -SkipPathUpdate
@@ -99,11 +118,14 @@ LANG = "fixture"
     # Simulate a replacement failure and prove the old package is restored.
     Write-Fixture (Join-Path $testHome 'config.toml') $before
     Write-Fixture (Join-Path $customInstall 'old-install-marker') 'preserve'
+    $rollbackEntry = Join-Path $testHome 'skills\renderdoc-mcp\SKILL.md'
+    Write-Fixture $rollbackEntry $legacyText
     $lockedConfig = [IO.File]::Open((Join-Path $testHome 'config.toml'), 'Open', 'Read', 'Read')
     try
     {
         Expect-Failure { & $Installer -PackageRoot $package -CodexHome $testHome -InstallRoot $customInstall -SkipPathUpdate } 'locked config causes rollback'
         Assert (Test-Path -LiteralPath (Join-Path $customInstall 'old-install-marker')) 'previous package restored after config write failure'
+        Assert ([IO.File]::ReadAllText($rollbackEntry) -eq $legacyText) 'rollback restores the previous skill'
     }
     finally { $lockedConfig.Dispose() }
     # Exercise packaging only with a fake repo/build and a scoped cmake stub.

@@ -155,7 +155,8 @@ foreach($file in $filesToCopy)
     if(-not (Test-Path -LiteralPath $file.Source -PathType Leaf))
     { throw "Required input not found: $($file.Source)" }
 }
-foreach($relative in @('skills\renderdoc-mcp\SKILL.md', 'skills\renderdoc-mcp\agents\openai.yaml'))
+foreach($relative in @('skills\renderdoc\SKILL.md', 'skills\renderdoc\agents\openai.yaml',
+    'skills\renderdoc\LICENSE', 'skills\renderdoc\THIRD-PARTY-NOTICES.md'))
 {
     if(-not (Test-Path -LiteralPath (Join-Path $repoRoot $relative) -PathType Leaf))
     { throw "Required skill input not found: $relative" }
@@ -182,7 +183,7 @@ foreach($file in $filesToCopy)
 
 $noticePath = Join-Path $packageDir "THIRD-PARTY-NOTICES.txt"
 @"
-This package includes renderdoc-mcp, renderdoc-cli, the renderdoc-mcp Codex skill,
+This package includes renderdoc-mcp, renderdoc-cli, the renderdoc Codex skill,
 and selected runtime files from RenderDoc $RenderDocVersion.
 
 Bundled RenderDoc runtime files:
@@ -194,7 +195,7 @@ Bundled RenderDoc runtime files:
 - bin/symsrv.yes
 
 Bundled Codex assets:
-- skills/renderdoc-mcp
+- skills/renderdoc
 - install-codex.ps1
 
 Bundled executables:

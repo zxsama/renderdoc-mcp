@@ -2,6 +2,8 @@
 
 ## Compare matched rendering work
 
+First match scene, camera, ViewRect, resolution, exposure and temporal history. Confirm that the resource exists and is valid in both frames. Missing data is a coverage gap. For the same surface, compare the earliest differing input or write before attributing the final color change to a later Pass.
+
 Open the pair with `diff_open` using `captureA` and `captureB`. Read `diff_summary`, then the relevant `diff_draws`, `diff_stats`, or `diff_resources`. Alignment is a starting point: added work, repeated markers and changed resource allocation can invalidate a naive match.
 
 Identify equivalent operations using marker path, order, shader role, output dimensions and resource role. Event IDs and resource IDs are local to each capture; the same integer is not proof of identity. Use `diff_pipeline` with the matched `marker`. For `diff_framebuffer`, pass matched `eidA` and `eidB` and the appropriate `target`; a default last event is not guaranteed to be the intended displayed output.
@@ -22,6 +24,6 @@ Choose assertions that express expected rendering behavior rather than duplicati
 | `assert_clean` | Choose the supported severity threshold; no recorded messages does not prove validation was enabled or every rendering result is correct |
 | `assert_image` | `expectedPath`, `actualPath`, optional `threshold` and `diffOutputPath`; compare compatible PNG outputs |
 
-Read the result's pass/fail and actual/expected data; successful MCP transport is not a passing assertion. Image `threshold` is a changed-pixel ratio percentage in this implementation, not a per-channel color tolerance. Check dimensions and intended color representation before interpreting it.
+Read the result's `pass` field and actual/expected data; successful MCP transport is not a passing assertion. Image `threshold` is a changed-pixel ratio percentage in this implementation, not a per-channel color tolerance. Check dimensions and intended color representation before interpreting it.
 
 For automation, use the actual `renderdoc-cli` syntax and exit codes in [CLI](cli.md). Retain capture identity, matched events, thresholds, result payloads and useful diff images so a failed run can be reproduced.

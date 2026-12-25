@@ -12,7 +12,7 @@
 
 renderdoc-mcp 是一个基于 RenderDoc Replay API 的 MCP Server 和 CLI，提供结构化工具，让 AI 助手（Claude、Codex 等）可以直接打开 `.rdc` 抓帧、分析 GPU 帧、调试 Shader/像素、对比抓帧、导出证据 — 无需手动操作 UI。
 
-此 fork 将 rdc-cli v0.6.3/master 与 renderdoc-gpu-debug 中有价值的流程整合为[渐进式披露的 Skill](skills/renderdoc-mcp/SKILL.md)，补充实际资源与采样器绑定、完整固定功能管线状态，修复 UAV 依赖和状态断言，并使用 RenderDoc v1.44。具体来源、去重和范围见[整合说明](docs/skill-integration.md)及[第三方声明](THIRD-PARTY-NOTICES.md)。
+[`renderdoc` Skill](skills/renderdoc/SKILL.md) 按任务提供帧分析、像素和 Shader 调试、性能检查与回归验证指引。交互回放使用 `renderdoc-mcp` 服务，独立查询使用 `renderdoc-cli`。详见[使用与整合说明](docs/skill-integration.md)和[第三方声明](THIRD-PARTY-NOTICES.md)。
 
 ## 演示
 
@@ -41,19 +41,23 @@ renderdoc-mcp 是一个基于 RenderDoc Replay API 的 MCP Server 和 CLI，提�
 | `bin/renderdoc-mcp.exe` | MCP Server（stdio） |
 | `bin/renderdoc-cli.exe` | CLI，用于 Shell 和 CI |
 | `bin/renderdoc.dll` / `renderdoc.json` | 内置的 RenderDoc 运行时 |
-| `skills/renderdoc-mcp/` | Codex 工作流 skill |
+| `skills/renderdoc/` | Codex 工作流 skill |
 | `install-codex.ps1` | Codex Desktop 一键安装脚本 |
 
 ## 客户端配置
 
 ### Codex Desktop
 
-安装脚本会自动配置 `~/.codex/config.toml`。也可手动添加：
+在解压后的安装包目录运行 `.\install-codex.ps1`，用 `$renderdoc` 调用 Skill。如果已用软链接或独立工具管理 Skill，运行 `.\install-codex.ps1 -SkipSkillInstall` 即可保留原有入口。
+
+手动注册时，在 `~/.codex/config.toml` 使用下面的配置。如果客户端的 PATH 找不到程序，把 `command` 改为可执行文件的完整路径。
 
 ```toml
 [mcp_servers.renderdoc-mcp]
 command = 'renderdoc-mcp.exe'
 args = []
+startup_timeout_sec = 30
+tool_timeout_sec = 600
 ```
 
 ### Claude Code
@@ -76,9 +80,9 @@ cmake -B build -DRENDERDOC_DIR=<path-to-renderdoc-source>
 cmake --build build --config Release
 ```
 
-添加 `-DBUILD_TESTING=ON` 构建测试，再运行 `ctest --test-dir build -C Release --output-on-failure`。原生 CLI 每次打开一个 capture 并执行一条命令，具体见 [CLI 用法](skills/renderdoc-mcp/references/cli.md)；连续查询和同会话 Shader 编辑使用 MCP。
+添加 `-DBUILD_TESTING=ON` 构建测试，再运行 `ctest --test-dir build -C Release --output-on-failure`。原生 CLI 每次打开一个 capture 并执行一条命令，具体见 [CLI 用法](skills/renderdoc/references/cli.md)；连续查询和同会话 Shader 编辑使用 MCP。
 
-Windows 下通过 `scripts/package-release.ps1` 指定匹配的 RenderDoc 源码/构建目录生成安装包，再运行包内的 `install-codex.ps1`。安装器部署两个可执行文件及完整 Skill，更新对应 MCP 配置，并将替换前的文件保存在 Codex 备份目录，避免旧 Skill 被重复发现。
+Windows 下通过 `scripts/package-release.ps1` 指定匹配的 RenderDoc 源码和构建目录生成安装包。安装器将被替换的文件保存在 Codex 备份目录。详见[升级和验证](docs/skill-integration.md#install-and-verify)。
 
 | 变量 | 必需 | 说明 |
 |------|------|------|

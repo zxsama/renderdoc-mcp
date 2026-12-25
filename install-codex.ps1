@@ -3,6 +3,7 @@ param(
     [string]$CodexHome = '',
     [string]$InstallRoot = '',
     [switch]$SkipPathUpdate,
+    [switch]$SkipSkillInstall,
     [switch]$Force
 )
 
@@ -49,7 +50,8 @@ function Test-Package([string]$Root)
 {
     foreach($relative in @('bin\renderdoc-mcp.exe', 'bin\renderdoc-cli.exe', 'bin\renderdoc.dll',
         'bin\renderdoc.json', 'bin\d3dcompiler_47.dll', 'bin\dbghelp.dll', 'bin\symsrv.dll',
-        'bin\symsrv.yes', 'skills\renderdoc-mcp\SKILL.md', 'skills\renderdoc-mcp\agents\openai.yaml'))
+        'bin\symsrv.yes', 'skills\renderdoc\SKILL.md', 'skills\renderdoc\agents\openai.yaml',
+        'skills\renderdoc\LICENSE', 'skills\renderdoc\THIRD-PARTY-NOTICES.md'))
     {
         $file = Get-SafePath (Join-Path $Root $relative)
         if(-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Package is missing required file: $file" }
@@ -145,7 +147,8 @@ function Update-McpConfig([string]$Text, [string]$Command)
     if(-not $found)
     {
         if($Text.Length -gt 0 -and -not $Text.EndsWith("`n")) { $Text += $newline }
-        return $Text + $newline + '[mcp_servers.renderdoc-mcp]' + $newline + $newValues
+        return $Text + $newline + '[mcp_servers.renderdoc-mcp]' + $newline + $newValues +
+            'startup_timeout_sec = 30' + $newline + 'tool_timeout_sec = 600' + $newline
     }
     if($insert -lt 0) { $insert = $Text.Length }
     if($insert -gt 0 -and $Text[$insert - 1] -ne "`n") { $newValues = $newline + $newValues }
@@ -164,16 +167,33 @@ $PackageRoot = Get-SafePath $PackageRoot
 $CodexHome = Get-SafePath $CodexHome
 if(-not $InstallRoot) { $InstallRoot = Join-Path $CodexHome 'vendor_imports\renderdoc-mcp' }
 $InstallRoot = Get-SafePath $InstallRoot
-$skillTarget = Get-SafePath (Join-Path $CodexHome 'skills\renderdoc-mcp')
+$skillsRoot = Join-Path $CodexHome 'skills'
+$skillTarget = Join-Path $skillsRoot 'renderdoc'
+$legacySkill = Join-Path $skillsRoot 'renderdoc-mcp'
 $configPath = Get-SafePath (Join-Path $CodexHome 'config.toml')
 $backupRoot = Get-SafePath (Join-Path $CodexHome 'backups\renderdoc-mcp')
 $installInPlace = $PackageRoot.Equals($InstallRoot, [StringComparison]::OrdinalIgnoreCase)
 if((Test-Inside $CodexHome $InstallRoot) -or $InstallRoot.Equals($CodexHome, [StringComparison]::OrdinalIgnoreCase) -or
-    (Test-Overlap $InstallRoot $skillTarget) -or (Test-Overlap $InstallRoot $backupRoot) -or
-    (Test-Overlap $InstallRoot $configPath) -or (Test-Overlap $PackageRoot $skillTarget) -or
+    (Test-Overlap $InstallRoot $skillsRoot) -or (Test-Overlap $InstallRoot $backupRoot) -or
+    (Test-Overlap $InstallRoot $configPath) -or (Test-Overlap $PackageRoot $skillsRoot) -or
     (Test-Overlap $PackageRoot $backupRoot) -or (-not $installInPlace -and (Test-Overlap $InstallRoot $PackageRoot)))
 { throw 'Install/source/skill/backup paths overlap an unsafe replacement target.' }
 Test-Package $PackageRoot
+$archiveLegacy = $false
+if(-not $SkipSkillInstall)
+{
+    $skillTarget = Get-SafePath $skillTarget
+    $legacySkill = Get-SafePath $legacySkill
+    if(Test-Path -LiteralPath $legacySkill -PathType Container)
+    {
+        $legacyEntry = Get-SafePath (Join-Path $legacySkill 'SKILL.md')
+        if((Test-Path -LiteralPath $legacyEntry -PathType Leaf) -and
+            [IO.File]::ReadAllText($legacyEntry, $utf8) -cmatch '\A---\r?\nname: renderdoc-mcp\r?\n')
+        {
+            $archiveLegacy = $true
+        }
+    }
+}
 $configContent = ''
 $configExisted = Test-Path -LiteralPath $configPath
 if($configExisted) { $configContent = [IO.File]::ReadAllText($configPath, $utf8) }
@@ -186,8 +206,6 @@ $packageStage = Join-Path $stageRoot 'package'
 New-Item -ItemType Directory -Path $packageStage | Out-Null
 Get-ChildItem -LiteralPath $PackageRoot -Force | Copy-Item -Destination $packageStage -Recurse -Force
 Test-Package $packageStage
-$skillStage = Join-Path $stageRoot 'skill'
-Copy-Item -LiteralPath (Join-Path $packageStage 'skills\renderdoc-mcp') -Destination $skillStage -Recurse -Force
 [IO.File]::WriteAllText((Join-Path $stageRoot 'config.toml'), $updatedConfig, $utf8)
 if($configExisted) { Copy-Item -LiteralPath $configPath -Destination (Join-Path $runRoot 'config.toml') }
 $changes = New-Object 'System.Collections.Generic.List[object]'
@@ -196,7 +214,14 @@ try
 {
     $targets = @()
     if(-not $installInPlace) { $targets += @{ Target = $InstallRoot; Source = $packageStage; Backup = (Join-Path $runRoot 'package') } }
-    $targets += @{ Target = $skillTarget; Source = $skillStage; Backup = (Join-Path $runRoot 'skill') }
+    if(-not $SkipSkillInstall)
+    {
+        if($archiveLegacy)
+        {
+            $targets += @{ Target = $legacySkill; Source = $null; Backup = (Join-Path $runRoot 'legacy-skill') }
+        }
+        $targets += @{ Target = $skillTarget; Source = (Join-Path $packageStage 'skills\renderdoc'); Backup = (Join-Path $runRoot 'skill') }
+    }
     foreach($item in $targets)
     {
         $item.Target = Get-SafePath $item.Target
@@ -204,7 +229,7 @@ try
         $item.HadOriginal = Test-Path -LiteralPath $item.Target
         if($item.HadOriginal) { Move-Item -LiteralPath $item.Target -Destination $item.Backup }
         $changes.Add($item)
-        Copy-Item -LiteralPath $item.Source -Destination $item.Target -Recurse -Force
+        if($item.Source) { Copy-Item -LiteralPath $item.Source -Destination $item.Target -Recurse -Force }
     }
     Test-Package $InstallRoot
     $configAttempted = $true
@@ -216,7 +241,7 @@ catch
     for($i = $changes.Count - 1; $i -ge 0; $i--)
     {
         $item = $changes[$i]
-        Remove-Checked $item.Target (Split-Path -Parent $item.Target)
+        if($item.Source) { Remove-Checked $item.Target (Split-Path -Parent $item.Target) }
         if($item.HadOriginal) { Move-Item -LiteralPath $item.Backup -Destination $item.Target }
     }
     if($configAttempted)
@@ -243,6 +268,6 @@ if(-not $SkipPathUpdate)
     }
 }
 Write-Host "Installed package root: $InstallRoot"
-Write-Host "Installed skill: $skillTarget"
+if(-not $SkipSkillInstall) { Write-Host "Installed skill: $skillTarget" }
 Write-Host "Configured MCP server: $mcpName"
 Write-Host 'Restart Codex Desktop to pick up the new MCP server and skill.'

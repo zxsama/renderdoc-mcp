@@ -12,7 +12,7 @@
 
 renderdoc-mcp is an MCP server and CLI that wraps the RenderDoc replay API into structured tools, letting AI assistants (Claude, Codex, etc.) open `.rdc` captures, inspect GPU frames, debug shaders/pixels, compare captures, and export evidence — all without manual UI.
 
-This fork integrates selected rdc-cli v0.6.3/master and renderdoc-gpu-debug workflows into a [progressively disclosed skill](skills/renderdoc-mcp/SKILL.md). It adds resolved descriptor evidence and detailed fixed-function pipeline state, repairs UAV dependencies and state assertions, and uses RenderDoc v1.44. See the [integration scope and upstream revisions](docs/skill-integration.md) and [third-party notices](THIRD-PARTY-NOTICES.md).
+The [`renderdoc` skill](skills/renderdoc/SKILL.md) guides frame analysis, pixel and shader debugging, performance checks and regression tests. It uses this fork's `renderdoc-mcp` server and `renderdoc-cli` executable. See [how the skill works](docs/skill-integration.md) and [third-party notices](THIRD-PARTY-NOTICES.md).
 
 ## Demo
 
@@ -41,19 +41,23 @@ Build this fork from source below, or obtain a published fork package from [GitH
 | `bin/renderdoc-mcp.exe` | MCP server (stdio) |
 | `bin/renderdoc-cli.exe` | CLI for shell & CI |
 | `bin/renderdoc.dll` / `renderdoc.json` | Bundled RenderDoc runtime |
-| `skills/renderdoc-mcp/` | Codex workflow skill |
+| `skills/renderdoc/` | Codex workflow skill |
 | `install-codex.ps1` | One-click Codex Desktop installer |
 
 ## Client Configuration
 
 ### Codex Desktop
 
-The installer auto-configures `~/.codex/config.toml`. Or add manually:
+Run `.\install-codex.ps1` from the unpacked release to configure Codex and install the skill. Invoke it with `$renderdoc`. If an external manager maintains the skill or a symlink, run `.\install-codex.ps1 -SkipSkillInstall` to leave the skill directory untouched.
+
+For manual setup, use the following table in `~/.codex/config.toml`. Set `command` to the full executable path if the binary is outside the client's PATH.
 
 ```toml
 [mcp_servers.renderdoc-mcp]
 command = 'renderdoc-mcp.exe'
 args = []
+startup_timeout_sec = 30
+tool_timeout_sec = 600
 ```
 
 ### Claude Code
@@ -76,9 +80,9 @@ cmake -B build -DRENDERDOC_DIR=<path-to-renderdoc-source>
 cmake --build build --config Release
 ```
 
-Enable `-DBUILD_TESTING=ON` to build the tests, then run `ctest --test-dir build -C Release --output-on-failure`. The native CLI runs one command per capture invocation; see [CLI examples](skills/renderdoc-mcp/references/cli.md). Use MCP for repeated queries and same-session shader edit/replay.
+Enable `-DBUILD_TESTING=ON` to build the tests, then run `ctest --test-dir build -C Release --output-on-failure`. The native CLI runs one command per capture invocation; see [CLI examples](skills/renderdoc/references/cli.md). Use MCP for repeated queries and same-session shader edit/replay.
 
-On Windows, package with `scripts/package-release.ps1` using the matching RenderDoc source/build directories, then run the package's `install-codex.ps1`. It installs both executables and the complete skill, updates the named MCP configuration, and stores replaced files outside skill discovery under the Codex backup directory.
+On Windows, use `scripts/package-release.ps1` with the matching RenderDoc source and build directories. The installer backs up replaced files under the Codex backup directory. See [upgrade and verification](docs/skill-integration.md#install-and-verify).
 
 | Variable | Required | Description |
 |----------|----------|-------------|

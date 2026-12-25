@@ -47,8 +47,10 @@ $requiredPaths = @(
     "bin\dbghelp.dll",
     "bin\symsrv.dll",
     "bin\symsrv.yes",
-    "skills\renderdoc-mcp\SKILL.md",
-    "skills\renderdoc-mcp\agents\openai.yaml",
+    "skills\renderdoc\SKILL.md",
+    "skills\renderdoc\agents\openai.yaml",
+    "skills\renderdoc\LICENSE",
+    "skills\renderdoc\THIRD-PARTY-NOTICES.md",
     "install-codex.ps1",
     "README.md",
     "README-CN.md",
@@ -77,6 +79,18 @@ if($missing.Count -gt 0)
     }
 
     exit 1
+}
+
+$skillDir = Join-Path $PackageDir 'skills\renderdoc'
+$entry = Get-Content -LiteralPath (Join-Path $skillDir 'SKILL.md') -Raw -Encoding UTF8
+if($entry -cnotmatch '\A---\r?\nname: renderdoc\r?\n' -or (Test-Path -LiteralPath (Join-Path $PackageDir 'skills\renderdoc-mcp')))
+{
+    throw 'Expected a single RenderDoc skill named renderdoc.'
+}
+foreach($link in [regex]::Matches($entry, '\]\((references/[\w-]+\.md)\)'))
+{
+    $reference = Join-Path $skillDir $link.Groups[1].Value
+    if(-not (Test-Path -LiteralPath $reference -PathType Leaf)) { throw "Missing skill reference: $reference" }
 }
 
 $dllPath = Join-Path $PackageDir "bin\renderdoc.dll"

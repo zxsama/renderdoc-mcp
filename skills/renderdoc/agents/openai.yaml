@@ -1,0 +1,7 @@
+interface:
+  display_name: "RenderDoc"
+  short_description: "分析 RenderDoc 抓帧，追踪 GPU 资源与像素，验证 Shader 和跨帧差异"
+  default_prompt: "用 $renderdoc 分析这份抓帧，找出目标画面异常的最早写入并给出验证证据。"
+
+policy:
+  allow_implicit_invocation: true
